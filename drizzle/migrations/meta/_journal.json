@@ -22,6 +22,13 @@
       "when": 1794373452352,
       "tag": "0002_add_product_note",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794374298870,
+      "tag": "0003_add_no_kol_variant",
+      "breakpoints": true
     }
   ]
 }
