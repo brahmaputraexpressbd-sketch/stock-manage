@@ -51,8 +51,14 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
 
   const pickFile = (f: File | undefined) => {
     if (!f) return;
-    if (!f.type.startsWith("image/")) return toast.error("শুধু ছবি ফাইল দিন");
-    if (f.size > 10 * 1024 * 1024) return toast.error("ছবি ১০ MB এর কম হতে হবে");
+    if (!f.type.startsWith("image/")) {
+      toast.error("শুধু ছবি ফাইল দিন");
+      return;
+    }
+    if (f.size > 10 * 1024 * 1024) {
+      toast.error("ছবি ১০ MB এর কম হতে হবে");
+      return;
+    }
     setFile(f);
     setRemoveImage(false);
   };
@@ -69,12 +75,16 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
     const trimmed = name.trim();
     const priceNum = Number(price);
     const stockNum = Number(stock);
-    if (!trimmed) return toast.error("প্রডাক্টের নাম লিখুন");
-    if (trimmed.length > 120) return toast.error("নাম ১২০ অক্ষরের মধ্যে রাখুন");
-    if (price === "" || Number.isNaN(priceNum) || priceNum < 0)
-      return toast.error("সঠিক দাম লিখুন");
-    if (stock === "" || !Number.isInteger(stockNum) || stockNum < 0)
-      return toast.error("স্টক পূর্ণ সংখ্যায় লিখুন (০ বা বেশি)");
+    let problem: string | null = null;
+    if (!trimmed) problem = "প্রডাক্টের নাম লিখুন";
+    else if (trimmed.length > 120) problem = "নাম ১২০ অক্ষরের মধ্যে রাখুন";
+    else if (price === "" || Number.isNaN(priceNum) || priceNum < 0) problem = "সঠিক দাম লিখুন";
+    else if (stock === "" || !Number.isInteger(stockNum) || stockNum < 0)
+      problem = "স্টক পূর্ণ সংখ্যায় লিখুন (০ বা বেশি)";
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
 
     setSaving(true);
     try {
