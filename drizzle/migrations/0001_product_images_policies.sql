@@ -1,0 +1,4 @@
+CREATE POLICY "Anyone can view product images" ON storage.objects FOR SELECT TO anon, authenticated USING (bucket_id = 'product-images');
+CREATE POLICY "Anyone can upload product images" ON storage.objects FOR INSERT TO anon, authenticated WITH CHECK (bucket_id = 'product-images');
+CREATE POLICY "Anyone can update product images" ON storage.objects FOR UPDATE TO anon, authenticated USING (bucket_id = 'product-images') WITH CHECK (bucket_id = 'product-images');
+CREATE POLICY "Anyone can delete product images" ON storage.objects FOR DELETE TO anon, authenticated USING (bucket_id = 'product-images');
