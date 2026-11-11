@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Database,
+  Download,
   Loader2,
   PackageOpen,
   Plus,
@@ -27,6 +28,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ProductCard } from "@/components/products/ProductCard";
 import { ProductDialog } from "@/components/products/ProductDialog";
+import { usePwaInstall } from "@/hooks/use-pwa-install";
 import { supabase } from "@/integrations/supabase/client";
 import {
   fetchProducts,
@@ -120,6 +122,7 @@ function Index() {
   const [deleting, setDeleting] = useState<Product | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showInsights, setShowInsights] = useState(false);
+  const pwa = usePwaInstall();
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: productsQueryKey });
@@ -231,7 +234,20 @@ function Index() {
   return (
     <div className="mx-auto min-h-screen max-w-2xl pb-28">
       <header className="bg-hero px-5 pb-16 pt-8 text-primary-foreground sm:rounded-b-3xl">
-        <p className="text-sm opacity-80">বেডশিট কালেকশন</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm opacity-80">বেডশিট কালেকশন</p>
+          {pwa.canInstall && pwa.dismissed && (
+            <button
+              type="button"
+              onClick={pwa.install}
+              disabled={pwa.installing}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary-foreground/15 px-3 py-1 text-xs font-medium text-primary-foreground backdrop-blur transition-colors hover:bg-primary-foreground/25"
+            >
+              <Download className="size-3.5" />
+              অ্যাপ ইনস্টল
+            </button>
+          )}
+        </div>
         <h1 className="font-display text-4xl tracking-tight">Worny's World</h1>
         <p className="mt-1 text-sm opacity-80">প্রতিটা বেডশিটের নাম, দাম, স্টক — আর ভুলবেন না।</p>
       </header>
