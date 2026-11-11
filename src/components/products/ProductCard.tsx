@@ -22,6 +22,7 @@ export const statusStyle = {
 
 export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: Props) {
   const variants = variantsOf(product);
+  const imgSrc = product.thumbSrc ?? product.imageSrc;
   return (
     <article
       className="animate-rise flex gap-3 rounded-2xl border bg-card p-3 shadow-card"
@@ -33,11 +34,12 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
         className="aspect-square w-24 shrink-0 self-start overflow-hidden rounded-xl bg-muted sm:w-28"
         aria-label={`${product.name} বিস্তারিত`}
       >
-        {product.imageSrc ? (
+        {imgSrc ? (
           <img
-            src={product.imageSrc}
+            src={imgSrc}
             alt={product.name}
-            loading="lazy"
+            loading={index < 8 ? "eager" : "lazy"}
+            fetchPriority={index < 4 ? "high" : "auto"}
             decoding="async"
             width={112}
             height={112}
@@ -62,7 +64,13 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
             <Button variant="ghost" size="icon" onClick={onEdit} aria-label="এডিট">
               <Pencil />
             </Button>
-            <Button variant="ghost" size="icon" onClick={onDelete} aria-label="মুছুন" className="text-destructive hover:text-destructive">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onDelete}
+              aria-label="মুছুন"
+              className="text-destructive hover:text-destructive"
+            >
               <Trash2 />
             </Button>
           </div>
@@ -73,22 +81,50 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
             const status = statusStyle[stockStatus(v.stock)];
             return (
               <div key={v.key} className="flex items-center justify-between gap-2">
-                <Link to="/products/$id" params={{ id: product.id }} className="min-w-0 leading-tight">
+                <Link
+                  to="/products/$id"
+                  params={{ id: product.id }}
+                  className="min-w-0 leading-tight"
+                >
                   <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <span className={cn("size-2 rounded-full min-[400px]:hidden", status.cls)} aria-label={status.label} />
+                    <span
+                      className={cn("size-2 rounded-full min-[400px]:hidden", status.cls)}
+                      aria-label={status.label}
+                    />
                     {v.label}
                   </span>
                   <span className="font-display text-lg text-primary">{formatTaka(v.price)}</span>
                 </Link>
                 <div className="flex items-center gap-1.5">
-                  <span className={cn("hidden rounded-full px-2 py-0.5 text-[11px] font-semibold min-[400px]:inline", status.cls)}>
+                  <span
+                    className={cn(
+                      "hidden rounded-full px-2 py-0.5 text-[11px] font-semibold min-[400px]:inline",
+                      status.cls,
+                    )}
+                  >
                     {status.label}
                   </span>
-                  <Button variant="stepper" size="icon" className="size-8" disabled={busy || v.stock <= 0} onClick={() => onStep(v, -1)} aria-label={`${v.label} স্টক কমান`}>
+                  <Button
+                    variant="stepper"
+                    size="icon"
+                    className="size-8"
+                    disabled={busy || v.stock <= 0}
+                    onClick={() => onStep(v, -1)}
+                    aria-label={`${v.label} স্টক কমান`}
+                  >
                     <Minus />
                   </Button>
-                  <span className="min-w-8 text-center text-lg font-bold tabular-nums">{formatNumber(v.stock)}</span>
-                  <Button variant="stepper" size="icon" className="size-8" disabled={busy} onClick={() => onStep(v, 1)} aria-label={`${v.label} স্টক বাড়ান`}>
+                  <span className="min-w-8 text-center text-lg font-bold tabular-nums">
+                    {formatNumber(v.stock)}
+                  </span>
+                  <Button
+                    variant="stepper"
+                    size="icon"
+                    className="size-8"
+                    disabled={busy}
+                    onClick={() => onStep(v, 1)}
+                    aria-label={`${v.label} স্টক বাড়ান`}
+                  >
                     <Plus />
                   </Button>
                 </div>

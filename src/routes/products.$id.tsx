@@ -26,6 +26,7 @@ import {
   productsQueryKey,
   removeProductImage,
   stockStatus,
+  storageQueryKey,
   type Product,
 } from "@/lib/products";
 import { variantsOf, type Variant } from "@/lib/catalog";
@@ -51,7 +52,12 @@ function ProductDetail() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { data: product, isLoading, isError, refetch } = useQuery({
+  const {
+    data: product,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: productQueryKey(id),
     queryFn: () => fetchProduct(id),
   });
@@ -64,7 +70,10 @@ function ProductDetail() {
     if (product) setNote(product.note ?? "");
   }, [product?.id, product?.note]);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: productsQueryKey });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: productsQueryKey });
+    qc.invalidateQueries({ queryKey: storageQueryKey });
+  };
 
   const noteMutation = useMutation({
     mutationFn: async (value: string) => {
@@ -89,7 +98,9 @@ function ProductDetail() {
       if (error) throw error;
     },
     onMutate: ({ v, next }) => {
-      qc.setQueryData<Product | null>(productQueryKey(id), (old) => (old ? { ...old, [v.stockField]: next } : old));
+      qc.setQueryData<Product | null>(productQueryKey(id), (old) =>
+        old ? { ...old, [v.stockField]: next } : old,
+      );
     },
     onError: () => {
       toast.error("স্টক আপডেট হয়নি");
@@ -107,6 +118,7 @@ function ProductDetail() {
     onSuccess: () => {
       toast.success("মুছে ফেলা হয়েছে");
       qc.invalidateQueries({ queryKey: productsQueryKey, exact: true });
+      qc.invalidateQueries({ queryKey: storageQueryKey });
       navigate({ to: "/" });
     },
     onError: () => toast.error("মোছা যায়নি"),
@@ -135,7 +147,9 @@ function ProductDetail() {
         </p>
         {isError && (
           <div className="mt-3 text-center">
-            <Button variant="outline" onClick={() => refetch()}>আবার চেষ্টা করুন</Button>
+            <Button variant="outline" onClick={() => refetch()}>
+              আবার চেষ্টা করুন
+            </Button>
           </div>
         )}
       </div>
@@ -149,7 +163,12 @@ function ProductDetail() {
     <div className="mx-auto min-h-screen max-w-2xl pb-10">
       <div className="relative bg-muted">
         {product.imageSrc ? (
-          <img src={product.imageSrc} alt={product.name} decoding="async" className="aspect-square w-full object-cover sm:aspect-[4/3]" />
+          <img
+            src={product.imageSrc}
+            alt={product.name}
+            decoding="async"
+            className="aspect-square w-full object-cover sm:aspect-[4/3]"
+          />
         ) : (
           <div className="flex aspect-[4/3] w-full items-center justify-center text-muted-foreground">
             <Package className="size-16" />
@@ -157,13 +176,27 @@ function ProductDetail() {
         )}
         <div className="absolute inset-x-0 top-0 flex justify-between p-4">
           <Button asChild variant="secondary" size="sm" className="rounded-full shadow-card">
-            <Link to="/"><ArrowLeft /> ফিরে যান</Link>
+            <Link to="/">
+              <ArrowLeft /> ফিরে যান
+            </Link>
           </Button>
           <div className="flex gap-2">
-            <Button variant="secondary" size="icon" className="rounded-full shadow-card" onClick={() => setEditOpen(true)} aria-label="এডিট">
+            <Button
+              variant="secondary"
+              size="icon"
+              className="rounded-full shadow-card"
+              onClick={() => setEditOpen(true)}
+              aria-label="এডিট"
+            >
               <Pencil />
             </Button>
-            <Button variant="secondary" size="icon" className="rounded-full text-destructive shadow-card" onClick={() => setConfirmDelete(true)} aria-label="মুছুন">
+            <Button
+              variant="secondary"
+              size="icon"
+              className="rounded-full text-destructive shadow-card"
+              onClick={() => setConfirmDelete(true)}
+              aria-label="মুছুন"
+            >
               <Trash2 />
             </Button>
           </div>
@@ -186,14 +219,31 @@ function ProductDetail() {
                   <p className="text-sm text-muted-foreground">স্টকে আছে</p>
                   <div className="flex items-center gap-2">
                     <span className="text-3xl font-bold tabular-nums">{formatNumber(v.stock)}</span>
-                    <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", status.cls)}>{status.label}</span>
+                    <span
+                      className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", status.cls)}
+                    >
+                      {status.label}
+                    </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="stepper" size="icon" className="size-11" disabled={v.stock <= 0} onClick={() => stepMutation.mutate({ v, next: Math.max(0, v.stock - 1) })} aria-label={`${v.label} স্টক কমান`}>
+                  <Button
+                    variant="stepper"
+                    size="icon"
+                    className="size-11"
+                    disabled={v.stock <= 0}
+                    onClick={() => stepMutation.mutate({ v, next: Math.max(0, v.stock - 1) })}
+                    aria-label={`${v.label} স্টক কমান`}
+                  >
                     <Minus />
                   </Button>
-                  <Button variant="stepper" size="icon" className="size-11" onClick={() => stepMutation.mutate({ v, next: v.stock + 1 })} aria-label={`${v.label} স্টক বাড়ান`}>
+                  <Button
+                    variant="stepper"
+                    size="icon"
+                    className="size-11"
+                    onClick={() => stepMutation.mutate({ v, next: v.stock + 1 })}
+                    aria-label={`${v.label} স্টক বাড়ান`}
+                  >
                     <Plus />
                   </Button>
                 </div>
@@ -202,12 +252,18 @@ function ProductDetail() {
           );
         })}
         {variants.length === 1 && (
-          <p className="-mt-2 text-xs text-muted-foreground">কোল ছাড়া দাম যোগ করতে উপরে এডিট বোতাম চাপুন।</p>
+          <p className="-mt-2 text-xs text-muted-foreground">
+            কোল ছাড়া দাম যোগ করতে উপরে এডিট বোতাম চাপুন।
+          </p>
         )}
 
         <div className="rounded-2xl border bg-card p-4 shadow-card">
-          <label htmlFor="note" className="font-semibold">নোট</label>
-          <p className="text-xs text-muted-foreground">যা খুশি লিখে রাখুন — সাইজ, কাপড়, রং, কার কাছ থেকে আনা, ইত্যাদি।</p>
+          <label htmlFor="note" className="font-semibold">
+            নোট
+          </label>
+          <p className="text-xs text-muted-foreground">
+            যা খুশি লিখে রাখুন — সাইজ, কাপড়, রং, কার কাছ থেকে আনা, ইত্যাদি।
+          </p>
           <Textarea
             id="note"
             value={note}
@@ -219,7 +275,10 @@ function ProductDetail() {
             <span className="text-xs text-muted-foreground">
               {formatNumber(note.length)}/{formatNumber(NOTE_MAX)}
             </span>
-            <Button onClick={() => noteMutation.mutate(note)} disabled={!noteChanged || noteMutation.isPending}>
+            <Button
+              onClick={() => noteMutation.mutate(note)}
+              disabled={!noteChanged || noteMutation.isPending}
+            >
               {noteMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
               নোট সেভ করুন
             </Button>
@@ -227,13 +286,20 @@ function ProductDetail() {
         </div>
       </div>
 
-      <ProductDialog open={editOpen} onOpenChange={setEditOpen} product={product} onSaved={refresh} />
+      <ProductDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        product={product}
+        onSaved={refresh}
+      />
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent className="rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>মুছে ফেলবেন?</AlertDialogTitle>
-            <AlertDialogDescription>“{product.name}” পুরোপুরি মুছে যাবে, ফেরত আনা যাবে না।</AlertDialogDescription>
+            <AlertDialogDescription>
+              “{product.name}” পুরোপুরি মুছে যাবে, ফেরত আনা যাবে না।
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>না</AlertDialogCancel>

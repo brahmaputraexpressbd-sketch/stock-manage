@@ -1,16 +1,117 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
-import { resizeImage } from "@/lib/image-resize";
+import { resizeImage, THUMB_IMAGE_SIDE } from "@/lib/image-resize";
 
 export const BUCKET = "product-images";
 export { LOW_STOCK_LIMIT, stockStatus, type StockStatus } from "@/lib/catalog";
 
 export type ProductRow = Tables<"products">;
-// image_url column stores the storage path; imageSrc is a signed, viewable link.
-export type Product = ProductRow & { imageSrc: string | null };
+// image_url column stores the storage path; imageSrc / thumbSrc are signed, viewable links.
+export type Product = ProductRow & { imageSrc: string | null; thumbSrc: string | null };
 
 export const productsQueryKey = ["products"] as const;
+
+const SIGNED_URL_TTL_SECONDS = 60 * 60 * 24;
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
+const SIGN_BATCH_SIZE = 60;
+const CACHE_STORAGE_KEY = `signed-urls:${import.meta.env["VITE_SUPABASE_PROJECT_ID"] ?? "default"}`;
+
+type CacheEntry = { url: string | null; expiresAt: number };
+const memoryCache = new Map<string, CacheEntry>();
+let storageHydrated = false;
+
+export const thumbPath = (path: string) => (path.startsWith("thumbs/") ? path : `thumbs/${path}`);
+
+function hydrateCache() {
+  if (storageHydrated || typeof window === "undefined") return;
+  storageHydrated = true;
+  try {
+    const raw = window.localStorage.getItem(CACHE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, CacheEntry>;
+    const now = Date.now();
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (entry && typeof entry.url === "string" && entry.expiresAt > now) {
+        memoryCache.set(key, entry);
+      }
+    }
+  } catch {
+    // Ignore corrupt or blocked localStorage.
+  }
+}
+
+function persistCache() {
+  if (typeof window === "undefined") return;
+  try {
+    const now = Date.now();
+    const out: Record<string, CacheEntry> = {};
+    for (const [key, entry] of memoryCache.entries()) {
+      if (entry.url && entry.expiresAt > now) out[key] = entry;
+    }
+    window.localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(out));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+function evictCache(paths: string[]) {
+  hydrateCache();
+  let changed = false;
+  for (const p of paths) {
+    if (memoryCache.delete(p)) changed = true;
+  }
+  if (changed) persistCache();
+}
+
+async function resolveSignedUrls(paths: string[]): Promise<Map<string, string>> {
+  hydrateCache();
+  const result = new Map<string, string>();
+  const unique = [...new Set(paths.filter(Boolean))];
+  const missing: string[] = [];
+  const now = Date.now();
+
+  for (const p of unique) {
+    const cached = memoryCache.get(p);
+    if (cached && cached.expiresAt > now) {
+      if (cached.url) result.set(p, cached.url);
+    } else {
+      missing.push(p);
+    }
+  }
+
+  if (missing.length > 0) {
+    const batches: string[][] = [];
+    for (let i = 0; i < missing.length; i += SIGN_BATCH_SIZE) {
+      batches.push(missing.slice(i, i + SIGN_BATCH_SIZE));
+    }
+    const responses = await Promise.all(
+      batches.map((batch) =>
+        supabase.storage.from(BUCKET).createSignedUrls(batch, SIGNED_URL_TTL_SECONDS),
+      ),
+    );
+    const expiresAt = Date.now() + CACHE_TTL_MS;
+    const negExpiresAt = Date.now() + NEGATIVE_CACHE_TTL_MS;
+    let addedPositive = false;
+
+    for (const res of responses) {
+      res.data?.forEach((s) => {
+        if (!s.path) return;
+        if (s.signedUrl) {
+          memoryCache.set(s.path, { url: s.signedUrl, expiresAt });
+          result.set(s.path, s.signedUrl);
+          addedPositive = true;
+        } else {
+          memoryCache.set(s.path, { url: null, expiresAt: negExpiresAt });
+        }
+      });
+    }
+    if (addedPositive) persistCache();
+  }
+
+  return result;
+}
 
 export async function fetchProducts(): Promise<Product[]> {
   const { data, error } = await supabase
@@ -19,20 +120,19 @@ export async function fetchProducts(): Promise<Product[]> {
     .order("created_at", { ascending: false });
   if (error) throw error;
   const rows = data ?? [];
-  const paths = rows.map((r) => r.image_url).filter((p): p is string => !!p);
-  const urlByPath = new Map<string, string>();
-  if (paths.length) {
-    const { data: signed } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrls(paths, 60 * 60 * 24);
-    signed?.forEach((s) => {
-      if (s.path && s.signedUrl) urlByPath.set(s.path, s.signedUrl);
-    });
-  }
-  return rows.map((r) => ({
-    ...r,
-    imageSrc: r.image_url ? (urlByPath.get(r.image_url) ?? null) : null,
-  }));
+  const fullPaths = rows.map((r) => r.image_url).filter((p): p is string => !!p);
+  const allPaths = [...fullPaths, ...fullPaths.map(thumbPath)];
+  const urlByPath = allPaths.length ? await resolveSignedUrls(allPaths) : new Map<string, string>();
+
+  return rows.map((r) => {
+    const fullUrl = r.image_url ? (urlByPath.get(r.image_url) ?? null) : null;
+    const thumbUrl = r.image_url ? (urlByPath.get(thumbPath(r.image_url)) ?? fullUrl) : null;
+    return {
+      ...r,
+      imageSrc: fullUrl,
+      thumbSrc: thumbUrl,
+    };
+  });
 }
 
 export const productQueryKey = (id: string) => ["products", id] as const;
@@ -43,31 +143,106 @@ export async function fetchProduct(id: string): Promise<Product | null> {
   if (!data) return null;
   let imageSrc: string | null = null;
   if (data.image_url) {
-    const { data: signed } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrl(data.image_url, 60 * 60 * 24);
-    imageSrc = signed?.signedUrl ?? null;
+    const urls = await resolveSignedUrls([data.image_url]);
+    imageSrc = urls.get(data.image_url) ?? null;
   }
-  return { ...data, imageSrc };
+  return { ...data, imageSrc, thumbSrc: imageSrc };
 }
 
-/** Resizes the photo in the browser, then uploads it. Returns the storage path. */
+/** Resizes the photo (and creates a lightweight thumbnail) in the browser, then uploads both. */
 export async function uploadProductImage(original: File): Promise<string> {
-  const file = await resizeImage(original);
+  const [file, thumbFile] = await Promise.all([
+    resizeImage(original),
+    resizeImage(original, THUMB_IMAGE_SIDE, 0.78),
+  ]);
   const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
   const path = `${crypto.randomUUID()}.${ext}`;
-  const { error } = await supabase.storage
-    .from(BUCKET)
-    .upload(path, file, { contentType: file.type, upsert: false, cacheControl: "31536000" });
-  if (error) throw error;
+  const tPath = thumbPath(path);
+
+  const [fullUpload] = await Promise.all([
+    supabase.storage
+      .from(BUCKET)
+      .upload(path, file, { contentType: file.type, upsert: false, cacheControl: "31536000" }),
+    supabase.storage
+      .from(BUCKET)
+      .upload(tPath, thumbFile, {
+        contentType: thumbFile.type,
+        upsert: true,
+        cacheControl: "31536000",
+      })
+      .catch(() => null),
+  ]);
+  if (fullUpload.error) throw fullUpload.error;
+  evictCache([path, tPath]);
   return path;
 }
 
 export async function removeProductImage(path: string | null) {
   if (!path) return;
-  await supabase.storage.from(BUCKET).remove([path]);
+  const targets = [path, thumbPath(path)];
+  evictCache(targets);
+  await supabase.storage.from(BUCKET).remove(targets);
 }
 
-const bnNumber = new Intl.NumberFormat("bn-BD", { maximumFractionDigits: 2 });
-export const formatNumber = (n: number) => bnNumber.format(n);
-export const formatTaka = (n: number) => `৳ ${bnNumber.format(n)}`;
+export const storageQueryKey = ["storage-usage"] as const;
+const SUPABASE_FREE_STORAGE_BYTES = 1024 * 1024 * 1024; // 1 GB
+
+export type StorageUsage = {
+  usedBytes: number;
+  usedMB: number;
+  limitMB: number;
+  usedPercent: number;
+  remainingMB: number;
+  photoCount: number;
+  fileCount: number;
+};
+
+async function listFolderFiles(prefix: string) {
+  const files: { id: string | null; name: string; metadata?: { size?: number } | null }[] = [];
+  const limit = 1000;
+  for (let offset = 0; ; offset += limit) {
+    const { data, error } = await supabase.storage.from(BUCKET).list(prefix, { limit, offset });
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    // Subfolders (e.g. "thumbs") and placeholders have id === null; skip them.
+    for (const item of data) {
+      if (item.id && item.name !== ".emptyFolderPlaceholder") {
+        files.push(item);
+      }
+    }
+    if (data.length < limit) break;
+  }
+  return files;
+}
+
+/** Lists product images + thumbnails in the bucket and calculates Supabase Free storage usage. */
+export async function fetchStorageUsage(): Promise<StorageUsage> {
+  const [rootFiles, thumbFiles] = await Promise.all([
+    listFolderFiles(""),
+    listFolderFiles("thumbs"),
+  ]);
+  const allFiles = [...rootFiles, ...thumbFiles];
+  const usedBytes = allFiles.reduce((sum, f) => sum + (f.metadata?.size ?? 0), 0);
+  const limitMB = 1024;
+  const usedMB = Math.round((usedBytes / (1024 * 1024)) * 10) / 10;
+  const remainingMB = Math.max(0, Math.round((limitMB - usedMB) * 10) / 10);
+  const usedPercent = Math.min(
+    100,
+    Math.round((usedBytes / SUPABASE_FREE_STORAGE_BYTES) * 1000) / 10,
+  );
+  return {
+    usedBytes,
+    usedMB,
+    limitMB,
+    usedPercent,
+    remainingMB,
+    photoCount: rootFiles.length,
+    fileCount: allFiles.length,
+  };
+}
+
+// Use en-BD locale so digits render as 1,2,3 (not ১,২,৩) while keeping ৳ symbol for currency.
+const enNumber = new Intl.NumberFormat("en-BD", { maximumFractionDigits: 2 });
+const enCurrency = new Intl.NumberFormat("en-BD", { maximumFractionDigits: 0 });
+export const formatNumber = (n: number) => enNumber.format(n);
+export const formatTaka = (n: number) => `৳\u00a0${enCurrency.format(n)}`;

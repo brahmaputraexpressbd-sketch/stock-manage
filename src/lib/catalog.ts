@@ -1,6 +1,6 @@
 // Pure listing logic (no network): kol variants, stock status, price chips, filters, pagination.
 export const LOW_STOCK_LIMIT = 5;
-export const PAGE_SIZE = 12;
+export const PAGE_SIZE = 50;
 
 export type StockStatus = "out" | "low" | "ok";
 export function stockStatus(stock: number): StockStatus {
@@ -44,10 +44,12 @@ export function variantsOf(p: CatalogItem): Variant[] {
 }
 
 export const totalStock = (p: CatalogItem) => variantsOf(p).reduce((s, v) => s + v.stock, 0);
-export const stockValue = (p: CatalogItem) => variantsOf(p).reduce((s, v) => s + v.stock * v.price, 0);
+export const stockValue = (p: CatalogItem) =>
+  variantsOf(p).reduce((s, v) => s + v.stock * v.price, 0);
 
 /** Needs attention when any version is low or out. */
-export const needsRestock = (p: CatalogItem) => variantsOf(p).some((v) => stockStatus(v.stock) !== "ok");
+export const needsRestock = (p: CatalogItem) =>
+  variantsOf(p).some((v) => stockStatus(v.stock) !== "ok");
 
 /** Every distinct price (either version), ascending. */
 export function uniquePrices(products: CatalogItem[]): number[] {

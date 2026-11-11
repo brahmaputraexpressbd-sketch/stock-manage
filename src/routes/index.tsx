@@ -3,7 +3,15 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { fallback, zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Loader2, PackageOpen, Plus, Search } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Loader2,
+  PackageOpen,
+  Plus,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,11 +30,13 @@ import { ProductDialog } from "@/components/products/ProductDialog";
 import { supabase } from "@/integrations/supabase/client";
 import {
   fetchProducts,
+  fetchStorageUsage,
   formatNumber,
   formatTaka,
   productQueryKey,
   productsQueryKey,
   removeProductImage,
+  storageQueryKey,
   type Product,
 } from "@/lib/products";
 import {
@@ -55,9 +65,15 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Worny's World — বেডশিট, দাম ও স্টক" },
-      { name: "description", content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।" },
+      {
+        name: "description",
+        content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।",
+      },
       { property: "og:title", content: "Worny's World — বেডশিট, দাম ও স্টক" },
-      { property: "og:description", content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।" },
+      {
+        property: "og:description",
+        content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -73,7 +89,12 @@ const filters: { id: StockFilter; label: string }[] = [
 
 function Index() {
   const qc = useQueryClient();
-  const { data: products = [], isLoading, isError, refetch } = useQuery({
+  const {
+    data: products = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: productsQueryKey,
     queryFn: fetchProducts,
   });
@@ -82,18 +103,28 @@ function Index() {
   const navigate = useNavigate({ from: "/" });
   const listTop = useRef<HTMLDivElement>(null);
   const query = search.q.slice(0, 100);
-  const filter: StockFilter = filters.some((f) => f.id === search.stock) ? (search.stock as StockFilter) : "all";
+  const filter: StockFilter = filters.some((f) => f.id === search.stock)
+    ? (search.stock as StockFilter)
+    : "all";
   const priceFilter = search.price > 0 ? search.price : null;
   type Patch = { q?: string; stock?: string; price?: number; page?: number };
   // Any filter change goes back to page 1.
   const setSearch = (patch: Patch) =>
-    navigate({ search: (prev) => ({ ...prev, page: 1, ...patch }), replace: true, resetScroll: false });
+    navigate({
+      search: (prev) => ({ ...prev, page: 1, ...patch }),
+      replace: true,
+      resetScroll: false,
+    });
   const [editing, setEditing] = useState<Product | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState<Product | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showInsights, setShowInsights] = useState(false);
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: productsQueryKey });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: productsQueryKey });
+    qc.invalidateQueries({ queryKey: storageQueryKey });
+  };
 
   const stepMutation = useMutation({
     mutationFn: async ({ p, v, delta }: { p: Product; v: Variant; delta: number }) => {
@@ -133,12 +164,51 @@ function Index() {
     onSettled: () => setDeleting(null),
   });
 
+  const { data: storage, isError: storageError } = useQuery({
+    queryKey: storageQueryKey,
+    staleTime: 10 * 60 * 1000,
+    queryFn: fetchStorageUsage,
+  });
+
   const stats = useMemo(() => {
     const total = products.reduce((s, p) => s + totalStock(p), 0);
     const value = products.reduce((s, p) => s + stockValue(p), 0);
     const low = products.filter(needsRestock).length;
-    return { count: products.length, totalStock: total, value, low };
+    const outOfStock = products.filter((p) => totalStock(p) === 0).length;
+    const kolStock = products.reduce((s, p) => s + p.stock, 0);
+    const noKolStock = products.reduce(
+      (s, p) => s + (p.price_no_kol != null ? p.stock_no_kol : 0),
+      0,
+    );
+    const avgPrice =
+      products.length > 0
+        ? Math.round(products.reduce((s, p) => s + Number(p.price || 0), 0) / products.length)
+        : 0;
+    const topStock = products.reduce(
+      (best, p) => (totalStock(p) > (best ? totalStock(best) : -1) ? p : best),
+      null as (typeof products)[0] | null,
+    );
+    return {
+      count: products.length,
+      totalStock: total,
+      value,
+      low,
+      outOfStock,
+      kolStock,
+      noKolStock,
+      avgPrice,
+      topStock: topStock && totalStock(topStock) > 0 ? topStock : null,
+    };
   }, [products]);
+
+  const storageEstimate = useMemo(() => {
+    if (!storage) return null;
+    // Estimate capacity using actual average size (full image + thumb) per uploaded product.
+    const avgMBPerProduct = storage.photoCount > 0 ? storage.usedMB / storage.photoCount : 1;
+    const estimatedMore =
+      avgMBPerProduct > 0 ? Math.floor(storage.remainingMB / avgMBPerProduct) : 0;
+    return { ...storage, estimatedMore };
+  }, [storage]);
 
   const prices = useMemo(() => uniquePrices(products), [products]);
 
@@ -171,9 +241,88 @@ function Index() {
         <Stat label="মোট স্টক" value={formatNumber(stats.totalStock)} />
         <Stat label="কম/শেষ" value={formatNumber(stats.low)} highlight={stats.low > 0} />
       </section>
-      <p className="mt-2 px-5 text-sm text-muted-foreground">
-        স্টকের মোট দাম: <span className="font-semibold text-foreground">{formatTaka(stats.value)}</span>
-      </p>
+      <div className="mt-2.5 space-y-2 px-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-sm text-muted-foreground">
+          <p>
+            স্টকের মোট দাম:{" "}
+            <span className="font-semibold text-foreground">{formatTaka(stats.value)}</span>
+          </p>
+          {stats.count > 0 && (
+            <p>
+              গড় দাম:{" "}
+              <span className="font-semibold text-foreground">{formatTaka(stats.avgPrice)}</span>
+            </p>
+          )}
+        </div>
+
+        {!storageError && (
+          <div className="rounded-2xl border bg-card p-3 shadow-card">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                <Database className="size-3.5 text-primary" />
+                ছবির স্টোরেজ (Supabase Free)
+              </span>
+              <span className="font-semibold tabular-nums text-foreground">
+                {storageEstimate
+                  ? `${formatNumber(storageEstimate.usedMB)} / ${formatNumber(storageEstimate.limitMB)} MB (${formatNumber(storageEstimate.usedPercent)}%)`
+                  : "হিসাব হচ্ছে…"}
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  (storageEstimate?.usedPercent ?? 0) > 85 ? "bg-destructive" : "bg-primary",
+                )}
+                style={{
+                  width: `${Math.min(100, Math.max(storageEstimate?.usedPercent ?? 0, storageEstimate && storageEstimate.usedMB > 0 ? 2 : 0))}%`,
+                }}
+              />
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>
+                {storageEstimate
+                  ? `বাকি ${formatNumber(storageEstimate.remainingMB)} MB — আরও প্রায় ${formatNumber(storageEstimate.estimatedMore)}টি ছবিসহ বেডশিট রাখা যাবে`
+                  : "স্টোরেজ তথ্য লোড হচ্ছে…"}
+              </span>
+              {stats.count > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowInsights((v) => !v)}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {showInsights ? "কম দেখুন" : "আরও হিসাব"}
+                </button>
+              )}
+            </div>
+
+            {showInsights && stats.count > 0 && (
+              <div className="mt-2.5 grid grid-cols-2 gap-2 border-t pt-2.5 text-xs">
+                <div className="rounded-xl bg-muted/60 p-2">
+                  <p className="text-muted-foreground">পুরো স্টক শেষ</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                    {formatNumber(stats.outOfStock)}টি ডিজাইন
+                  </p>
+                </div>
+                <div className="rounded-xl bg-muted/60 p-2">
+                  <p className="text-muted-foreground">কোল সহ / ছাড়া পিস</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                    {formatNumber(stats.kolStock)} / {formatNumber(stats.noKolStock)}
+                  </p>
+                </div>
+                {stats.topStock && (
+                  <div className="col-span-2 rounded-xl bg-muted/60 p-2">
+                    <p className="text-muted-foreground">সবচেয়ে বেশি স্টক</p>
+                    <p className="mt-0.5 truncate text-sm font-semibold text-foreground">
+                      {stats.topStock.name} ({formatNumber(totalStock(stats.topStock))} পিস)
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       <div ref={listTop} className="scroll-mt-0" />
       <div className="sticky top-0 z-10 mt-3 space-y-2 bg-background/90 px-4 py-3 backdrop-blur">
@@ -203,12 +352,19 @@ function Index() {
           ))}
         </div>
         {prices.length > 1 && (
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]" aria-label="দাম অনুযায়ী">
+          <div
+            className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]"
+            aria-label="দাম অনুযায়ী"
+          >
             <PriceChip active={priceFilter === null} onClick={() => setSearch({ price: 0 })}>
               সব দাম
             </PriceChip>
             {prices.map((pr) => (
-              <PriceChip key={pr} active={priceFilter === pr} onClick={() => setSearch({ price: pr })}>
+              <PriceChip
+                key={pr}
+                active={priceFilter === pr}
+                onClick={() => setSearch({ price: pr })}
+              >
                 {formatTaka(pr)}
               </PriceChip>
             ))}
@@ -266,12 +422,21 @@ function Index() {
           </p>
           {pageCount > 1 && (
             <div className="flex items-center justify-center gap-1.5">
-              <Button variant="outline" size="icon" className="size-10 rounded-xl" disabled={page <= 1} onClick={() => goToPage(page - 1)} aria-label="আগের পৃষ্ঠা">
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-10 rounded-xl"
+                disabled={page <= 1}
+                onClick={() => goToPage(page - 1)}
+                aria-label="আগের পৃষ্ঠা"
+              >
                 <ChevronLeft />
               </Button>
               {pageList(page, pageCount).map((n, i) =>
                 n === "gap" ? (
-                  <span key={`gap-${i}`} className="px-1 text-muted-foreground">…</span>
+                  <span key={`gap-${i}`} className="px-1 text-muted-foreground">
+                    …
+                  </span>
                 ) : (
                   <button
                     key={n}
@@ -288,7 +453,14 @@ function Index() {
                   </button>
                 ),
               )}
-              <Button variant="outline" size="icon" className="size-10 rounded-xl" disabled={page >= pageCount} onClick={() => goToPage(page + 1)} aria-label="পরের পৃষ্ঠা">
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-10 rounded-xl"
+                disabled={page >= pageCount}
+                onClick={() => goToPage(page + 1)}
+                aria-label="পরের পৃষ্ঠা"
+              >
                 <ChevronRight />
               </Button>
             </div>
@@ -302,7 +474,12 @@ function Index() {
         </Button>
       </div>
 
-      <ProductDialog open={dialogOpen} onOpenChange={setDialogOpen} product={editing} onSaved={invalidate} />
+      <ProductDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        product={editing}
+        onSaved={invalidate}
+      />
 
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <AlertDialogContent className="rounded-2xl">
@@ -334,14 +511,25 @@ function Index() {
 function Stat({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
     <div className="rounded-2xl border bg-card p-3 text-center shadow-card">
-      <p className={cn("font-display text-2xl", highlight ? "text-destructive" : "text-foreground")}>{value}</p>
+      <p
+        className={cn("font-display text-2xl", highlight ? "text-destructive" : "text-foreground")}
+      >
+        {value}
+      </p>
       <p className="text-xs text-muted-foreground">{label}</p>
     </div>
   );
 }
 
-
-function PriceChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+function PriceChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
     <button
       onClick={onClick}

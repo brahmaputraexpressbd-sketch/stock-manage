@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { filterProducts, paginate, uniquePrices, variantsOf } from "@/lib/catalog";
 import { fitWithin } from "@/lib/image-resize";
 
-const make = (name: string, price: number, priceNoKol: number | null = null, stock = 10, stockNoKol = 0) => ({
+const make = (
+  name: string,
+  price: number,
+  priceNoKol: number | null = null,
+  stock = 10,
+  stockNoKol = 0,
+) => ({
   name,
   price,
   stock,
@@ -11,12 +17,12 @@ const make = (name: string, price: number, priceNoKol: number | null = null, sto
 });
 
 describe("bedsheet listing rules", () => {
-  it("shows 12 bedsheets per page", () => {
-    const items = Array.from({ length: 56 }, (_, i) => i);
+  it("shows 50 bedsheets per page", () => {
+    const items = Array.from({ length: 120 }, (_, i) => i);
     const first = paginate(items, 1);
-    expect(first.items).toHaveLength(12);
-    expect(first.pageCount).toBe(5);
-    expect(paginate(items, 5).items).toHaveLength(8);
+    expect(first.items).toHaveLength(50);
+    expect(first.pageCount).toBe(3);
+    expect(paginate(items, 3).items).toHaveLength(20);
   });
 
   it("clamps an out-of-range page to the last page", () => {
@@ -30,17 +36,24 @@ describe("bedsheet listing rules", () => {
 
   it("clicking ৳1240 shows only bedsheets at ৳1240", () => {
     const list = [make("a", 1240), make("b", 1080), make("c", 1240)];
-    expect(filterProducts(list, { q: "", stock: "all", price: 1240 }).map((p) => p.name)).toEqual(["a", "c"]);
+    expect(filterProducts(list, { q: "", stock: "all", price: 1240 }).map((p) => p.name)).toEqual([
+      "a",
+      "c",
+    ]);
   });
 
   it("price filter also matches the কোল ছাড়া price", () => {
     const list = [make("a", 1080, 980), make("b", 1080)];
-    expect(filterProducts(list, { q: "", stock: "all", price: 980 }).map((p) => p.name)).toEqual(["a"]);
+    expect(filterProducts(list, { q: "", stock: "all", price: 980 }).map((p) => p.name)).toEqual([
+      "a",
+    ]);
   });
 
   it("price filter works together with search", () => {
     const list = [make("blue", 1080), make("red", 1080), make("blue big", 1240)];
-    expect(filterProducts(list, { q: "blue", stock: "all", price: 1080 }).map((p) => p.name)).toEqual(["blue"]);
+    expect(
+      filterProducts(list, { q: "blue", stock: "all", price: 1080 }).map((p) => p.name),
+    ).toEqual(["blue"]);
   });
 
   it("কোল ছাড়া exists only when it has a price", () => {
