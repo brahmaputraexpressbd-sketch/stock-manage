@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { fallback, zodValidator } from "@tanstack/zod-adapter";
+import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, PackageOpen, Plus, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, PackageOpen, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,14 +24,34 @@ import {
   fetchProducts,
   formatNumber,
   formatTaka,
+  productQueryKey,
   productsQueryKey,
   removeProductImage,
-  stockStatus,
   type Product,
 } from "@/lib/products";
+import {
+  filterProducts,
+  needsRestock,
+  pageList,
+  paginate,
+  stockValue,
+  totalStock,
+  uniquePrices,
+  PAGE_SIZE,
+  type StockFilter,
+  type Variant,
+} from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
+const searchSchema = z.object({
+  q: fallback(z.string(), "").default(""),
+  stock: fallback(z.string(), "all").default("all"),
+  price: fallback(z.number(), 0).default(0),
+  page: fallback(z.number(), 1).default(1),
+});
+
 export const Route = createFileRoute("/")({
+  validateSearch: zodValidator(searchSchema),
   head: () => ({
     meta: [
       { title: "Worny's World — বেডশিট, দাম ও স্টক" },
@@ -43,8 +65,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Filter = "all" | "low" | "out";
-const filters: { id: Filter; label: string }[] = [
+const filters: { id: StockFilter; label: string }[] = [
   { id: "all", label: "সব" },
   { id: "low", label: "কম স্টক" },
   { id: "out", label: "স্টক শেষ" },
@@ -57,8 +78,16 @@ function Index() {
     queryFn: fetchProducts,
   });
 
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/" });
+  const listTop = useRef<HTMLDivElement>(null);
+  const query = search.q.slice(0, 100);
+  const filter: StockFilter = filters.some((f) => f.id === search.stock) ? (search.stock as StockFilter) : "all";
+  const priceFilter = search.price > 0 ? search.price : null;
+  type Patch = { q?: string; stock?: string; price?: number; page?: number };
+  // Any filter change goes back to page 1.
+  const setSearch = (patch: Patch) =>
+    navigate({ search: (prev) => ({ ...prev, page: 1, ...patch }), replace: true, resetScroll: false });
   const [editing, setEditing] = useState<Product | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState<Product | null>(null);
@@ -67,18 +96,22 @@ function Index() {
   const invalidate = () => qc.invalidateQueries({ queryKey: productsQueryKey });
 
   const stepMutation = useMutation({
-    mutationFn: async ({ p, delta }: { p: Product; delta: number }) => {
-      const next = Math.max(0, p.stock + delta);
-      const { error } = await supabase.from("products").update({ stock: next }).eq("id", p.id);
+    mutationFn: async ({ p, v, delta }: { p: Product; v: Variant; delta: number }) => {
+      const next = Math.max(0, v.stock + delta);
+      const update = v.stockField === "stock" ? { stock: next } : { stock_no_kol: next };
+      const { error } = await supabase.from("products").update(update).eq("id", p.id);
       if (error) throw error;
       return next;
     },
-    onMutate: ({ p, delta }) => {
+    onMutate: ({ p, v, delta }) => {
       setBusyId(p.id);
       qc.setQueryData<Product[]>(productsQueryKey, (old) =>
-        old?.map((x) => (x.id === p.id ? { ...x, stock: Math.max(0, x.stock + delta) } : x)),
+        old?.map((x) =>
+          x.id === p.id ? { ...x, [v.stockField]: Math.max(0, x[v.stockField] + delta) } : x,
+        ),
       );
     },
+    onSuccess: (_d, { p }) => qc.invalidateQueries({ queryKey: productQueryKey(p.id) }),
     onError: () => {
       toast.error("স্টক আপডেট হয়নি");
       invalidate();
@@ -101,22 +134,24 @@ function Index() {
   });
 
   const stats = useMemo(() => {
-    const totalStock = products.reduce((s, p) => s + p.stock, 0);
-    const value = products.reduce((s, p) => s + p.stock * Number(p.price), 0);
-    const low = products.filter((p) => stockStatus(p.stock) !== "ok").length;
-    return { count: products.length, totalStock, value, low };
+    const total = products.reduce((s, p) => s + totalStock(p), 0);
+    const value = products.reduce((s, p) => s + stockValue(p), 0);
+    const low = products.filter(needsRestock).length;
+    return { count: products.length, totalStock: total, value, low };
   }, [products]);
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return products.filter((p) => {
-      if (q && !p.name.toLowerCase().includes(q)) return false;
-      const st = stockStatus(p.stock);
-      if (filter === "low") return st === "low";
-      if (filter === "out") return st === "out";
-      return true;
-    });
-  }, [products, query, filter]);
+  const prices = useMemo(() => uniquePrices(products), [products]);
+
+  const filtered = useMemo(
+    () => filterProducts(products, { q: query, stock: filter, price: priceFilter }),
+    [products, query, filter, priceFilter],
+  );
+  const { items: visible, page, pageCount } = paginate(filtered, search.page);
+
+  const goToPage = (n: number) => {
+    navigate({ search: (prev) => ({ ...prev, page: n }), resetScroll: false });
+    listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const openNew = () => {
     setEditing(null);
@@ -140,12 +175,13 @@ function Index() {
         স্টকের মোট দাম: <span className="font-semibold text-foreground">{formatTaka(stats.value)}</span>
       </p>
 
+      <div ref={listTop} className="scroll-mt-0" />
       <div className="sticky top-0 z-10 mt-3 space-y-2 bg-background/90 px-4 py-3 backdrop-blur">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            value={search.q}
+            onChange={(e) => setSearch({ q: e.target.value })}
             placeholder="বেডশিট খুঁজুন…"
             className="h-11 rounded-xl bg-card pl-9 text-base"
           />
@@ -154,7 +190,7 @@ function Index() {
           {filters.map((f) => (
             <button
               key={f.id}
-              onClick={() => setFilter(f.id)}
+              onClick={() => setSearch({ stock: f.id })}
               className={cn(
                 "rounded-full border px-3.5 py-1 text-sm font-medium transition-colors",
                 filter === f.id
@@ -166,6 +202,18 @@ function Index() {
             </button>
           ))}
         </div>
+        {prices.length > 1 && (
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none]" aria-label="দাম অনুযায়ী">
+            <PriceChip active={priceFilter === null} onClick={() => setSearch({ price: 0 })}>
+              সব দাম
+            </PriceChip>
+            {prices.map((pr) => (
+              <PriceChip key={pr} active={priceFilter === pr} onClick={() => setSearch({ price: pr })}>
+                {formatTaka(pr)}
+              </PriceChip>
+            ))}
+          </div>
+        )}
       </div>
 
       <main className="space-y-3 px-4">
@@ -204,11 +252,49 @@ function Index() {
                 setDialogOpen(true);
               }}
               onDelete={() => setDeleting(p)}
-              onStep={(delta) => stepMutation.mutate({ p, delta })}
+              onStep={(v, delta) => stepMutation.mutate({ p, v, delta })}
             />
           ))
         )}
       </main>
+
+      {!isLoading && !isError && filtered.length > 0 && (
+        <nav className="mt-5 space-y-2 px-4" aria-label="পৃষ্ঠা">
+          <p className="text-center text-xs text-muted-foreground">
+            {formatNumber(filtered.length)}টির মধ্যে {formatNumber((page - 1) * PAGE_SIZE + 1)}–
+            {formatNumber((page - 1) * PAGE_SIZE + visible.length)} দেখানো হচ্ছে
+          </p>
+          {pageCount > 1 && (
+            <div className="flex items-center justify-center gap-1.5">
+              <Button variant="outline" size="icon" className="size-10 rounded-xl" disabled={page <= 1} onClick={() => goToPage(page - 1)} aria-label="আগের পৃষ্ঠা">
+                <ChevronLeft />
+              </Button>
+              {pageList(page, pageCount).map((n, i) =>
+                n === "gap" ? (
+                  <span key={`gap-${i}`} className="px-1 text-muted-foreground">…</span>
+                ) : (
+                  <button
+                    key={n}
+                    onClick={() => goToPage(n)}
+                    aria-current={n === page ? "page" : undefined}
+                    className={cn(
+                      "size-10 rounded-xl border text-sm font-semibold tabular-nums transition-colors",
+                      n === page
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-input bg-card text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {formatNumber(n)}
+                  </button>
+                ),
+              )}
+              <Button variant="outline" size="icon" className="size-10 rounded-xl" disabled={page >= pageCount} onClick={() => goToPage(page + 1)} aria-label="পরের পৃষ্ঠা">
+                <ChevronRight />
+              </Button>
+            </div>
+          )}
+        </nav>
+      )}
 
       <div className="fixed inset-x-0 bottom-5 z-20 flex justify-center">
         <Button variant="fab" size="fab" onClick={openNew}>
@@ -251,5 +337,23 @@ function Stat({ label, value, highlight }: { label: string; value: string; highl
       <p className={cn("font-display text-2xl", highlight ? "text-destructive" : "text-foreground")}>{value}</p>
       <p className="text-xs text-muted-foreground">{label}</p>
     </div>
+  );
+}
+
+
+function PriceChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-sm font-medium tabular-nums transition-colors",
+        active
+          ? "border-accent-foreground/30 bg-accent text-accent-foreground"
+          : "border-input bg-card text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
   );
 }

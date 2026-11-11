@@ -26,6 +26,8 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("");
+  const [priceNoKol, setPriceNoKol] = useState("");
+  const [stockNoKol, setStockNoKol] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
@@ -37,6 +39,8 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
     setName(product?.name ?? "");
     setPrice(product ? String(product.price) : "");
     setStock(product ? String(product.stock) : "");
+    setPriceNoKol(product?.price_no_kol != null ? String(product.price_no_kol) : "");
+    setStockNoKol(product && product.price_no_kol != null ? String(product.stock_no_kol) : "");
     setFile(null);
     setPreview(product?.imageSrc ?? null);
     setRemoveImage(false);
@@ -55,8 +59,8 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       toast.error("শুধু ছবি ফাইল দিন");
       return;
     }
-    if (f.size > 10 * 1024 * 1024) {
-      toast.error("ছবি ১০ MB এর কম হতে হবে");
+    if (f.size > 25 * 1024 * 1024) {
+      toast.error("ছবি ২৫ MB এর কম হতে হবে");
       return;
     }
     setFile(f);
@@ -75,12 +79,19 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
     const trimmed = name.trim();
     const priceNum = Number(price);
     const stockNum = Number(stock);
+    const hasNoKol = priceNoKol.trim() !== "";
+    const priceNoKolNum = Number(priceNoKol);
+    const stockNoKolNum = stockNoKol.trim() === "" ? 0 : Number(stockNoKol);
     let problem: string | null = null;
     if (!trimmed) problem = "বেডশিটের নাম লিখুন";
     else if (trimmed.length > 120) problem = "নাম ১২০ অক্ষরের মধ্যে রাখুন";
-    else if (price === "" || Number.isNaN(priceNum) || priceNum < 0) problem = "সঠিক দাম লিখুন";
+    else if (price === "" || Number.isNaN(priceNum) || priceNum < 0) problem = "কোল সহ সঠিক দাম লিখুন";
     else if (stock === "" || !Number.isInteger(stockNum) || stockNum < 0)
-      problem = "স্টক পূর্ণ সংখ্যায় লিখুন (০ বা বেশি)";
+      problem = "কোল সহ স্টক পূর্ণ সংখ্যায় লিখুন (০ বা বেশি)";
+    else if (hasNoKol && (Number.isNaN(priceNoKolNum) || priceNoKolNum < 0)) problem = "কোল ছাড়া সঠিক দাম লিখুন";
+    else if (!Number.isInteger(stockNoKolNum) || stockNoKolNum < 0)
+      problem = "কোল ছাড়া স্টক পূর্ণ সংখ্যায় লিখুন (০ বা বেশি)";
+    else if (!hasNoKol && stockNoKolNum > 0) problem = "কোল ছাড়া স্টক দিলে কোল ছাড়া দামও লিখুন";
     if (problem) {
       toast.error(problem);
       return;
@@ -90,10 +101,24 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
     try {
       let imagePath = product?.image_url ?? null;
       const oldPath = product?.image_url ?? null;
-      if (file) imagePath = await uploadProductImage(file);
-      else if (removeImage) imagePath = null;
+      if (file) {
+        try {
+          imagePath = await uploadProductImage(file);
+        } catch (err) {
+          console.error(err);
+          toast.error("ছবি আপলোড হয়নি, অন্য ছবি দিয়ে চেষ্টা করুন");
+          return;
+        }
+      } else if (removeImage) imagePath = null;
 
-      const payload = { name: trimmed, price: priceNum, stock: stockNum, image_url: imagePath };
+      const payload = {
+        name: trimmed,
+        price: priceNum,
+        stock: stockNum,
+        price_no_kol: hasNoKol ? priceNoKolNum : null,
+        stock_no_kol: hasNoKol ? stockNoKolNum : 0,
+        image_url: imagePath,
+      };
       const { error } = product
         ? await supabase.from("products").update(payload).eq("id", product.id)
         : await supabase.from("products").insert(payload);
@@ -118,7 +143,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
           <DialogTitle className="font-display text-2xl font-normal">
             {product ? "বেডশিট এডিট" : "নতুন বেডশিট"}
           </DialogTitle>
-          <DialogDescription>ছবি, নাম, দাম আর স্টক দিন।</DialogDescription>
+          <DialogDescription>ছবি, নাম, আর কোল সহ / কোল ছাড়া দাম ও স্টক দিন। ছবি নিজে থেকেই ছোট হয়ে আপলোড হবে।</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={save} className="space-y-4">
@@ -159,16 +184,34 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
             <Label htmlFor="p-name">বেডশিটের নাম</Label>
             <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="যেমন: কটন বেডশিট (কিং সাইজ, নীল ফুল)" className="h-11 text-base" maxLength={120} />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="p-price">দাম (৳)</Label>
-              <Input id="p-price" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="০" className="h-11 text-base" />
+          <fieldset className="space-y-2 rounded-xl border p-3">
+            <legend className="px-1 text-sm font-semibold">কোল সহ</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="p-price">দাম (৳)</Label>
+                <Input id="p-price" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="যেমন: ১০৮০" className="h-11 text-base" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="p-stock">স্টক (পিস)</Label>
+                <Input id="p-stock" type="number" inputMode="numeric" min={0} step="1" value={stock} onChange={(e) => setStock(e.target.value)} placeholder="০" className="h-11 text-base" />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="p-stock">স্টক (পিস)</Label>
-              <Input id="p-stock" type="number" inputMode="numeric" min={0} step="1" value={stock} onChange={(e) => setStock(e.target.value)} placeholder="০" className="h-11 text-base" />
+          </fieldset>
+
+          <fieldset className="space-y-2 rounded-xl border p-3">
+            <legend className="px-1 text-sm font-semibold">কোল ছাড়া</legend>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="p-price-nk">দাম (৳)</Label>
+                <Input id="p-price-nk" type="number" inputMode="decimal" min={0} step="0.01" value={priceNoKol} onChange={(e) => setPriceNoKol(e.target.value)} placeholder="যেমন: ৯৮০" className="h-11 text-base" />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="p-stock-nk">স্টক (পিস)</Label>
+                <Input id="p-stock-nk" type="number" inputMode="numeric" min={0} step="1" value={stockNoKol} onChange={(e) => setStockNoKol(e.target.value)} placeholder="০" className="h-11 text-base" />
+              </div>
             </div>
-          </div>
+            <p className="text-xs text-muted-foreground">কোল ছাড়া না থাকলে দাম ফাঁকা রাখুন।</p>
+          </fieldset>
 
           <DialogFooter className="gap-2 pt-2">
             <Button type="button" variant="outline" className="h-11" onClick={() => onOpenChange(false)} disabled={saving}>

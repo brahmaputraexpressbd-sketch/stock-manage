@@ -28,6 +28,7 @@ import {
   stockStatus,
   type Product,
 } from "@/lib/products";
+import { variantsOf, type Variant } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/products/$id")({
@@ -82,12 +83,13 @@ function ProductDetail() {
   });
 
   const stepMutation = useMutation({
-    mutationFn: async (next: number) => {
-      const { error } = await supabase.from("products").update({ stock: next }).eq("id", id);
+    mutationFn: async ({ v, next }: { v: Variant; next: number }) => {
+      const update = v.stockField === "stock" ? { stock: next } : { stock_no_kol: next };
+      const { error } = await supabase.from("products").update(update).eq("id", id);
       if (error) throw error;
     },
-    onMutate: (next) => {
-      qc.setQueryData<Product | null>(productQueryKey(id), (old) => (old ? { ...old, stock: next } : old));
+    onMutate: ({ v, next }) => {
+      qc.setQueryData<Product | null>(productQueryKey(id), (old) => (old ? { ...old, [v.stockField]: next } : old));
     },
     onError: () => {
       toast.error("স্টক আপডেট হয়নি");
@@ -140,14 +142,14 @@ function ProductDetail() {
     );
   }
 
-  const status = statusStyle[stockStatus(product.stock)];
+  const variants = variantsOf(product);
   const noteChanged = note.trim() !== (product.note ?? "").trim();
 
   return (
     <div className="mx-auto min-h-screen max-w-2xl pb-10">
       <div className="relative bg-muted">
         {product.imageSrc ? (
-          <img src={product.imageSrc} alt={product.name} className="aspect-square w-full object-cover sm:aspect-[4/3]" />
+          <img src={product.imageSrc} alt={product.name} decoding="async" className="aspect-square w-full object-cover sm:aspect-[4/3]" />
         ) : (
           <div className="flex aspect-[4/3] w-full items-center justify-center text-muted-foreground">
             <Package className="size-16" />
@@ -169,28 +171,39 @@ function ProductDetail() {
       </div>
 
       <div className="animate-rise -mt-6 space-y-4 rounded-t-3xl bg-background px-5 pt-6">
-        <div>
-          <h1 className="font-display text-3xl leading-tight">{product.name}</h1>
-          <p className="mt-1 font-display text-3xl text-primary">{formatTaka(Number(product.price))}</p>
-        </div>
+        <h1 className="font-display text-3xl leading-tight">{product.name}</h1>
 
-        <div className="flex items-center justify-between rounded-2xl border bg-card p-4 shadow-card">
-          <div>
-            <p className="text-sm text-muted-foreground">স্টকে আছে</p>
-            <div className="flex items-center gap-2">
-              <span className="text-3xl font-bold tabular-nums">{formatNumber(product.stock)}</span>
-              <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", status.cls)}>{status.label}</span>
+        {variants.map((v) => {
+          const status = statusStyle[stockStatus(v.stock)];
+          return (
+            <div key={v.key} className="rounded-2xl border bg-card p-4 shadow-card">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="font-semibold">{v.label}</p>
+                <p className="font-display text-2xl text-primary">{formatTaka(v.price)}</p>
+              </div>
+              <div className="mt-2 flex items-center justify-between">
+                <div>
+                  <p className="text-sm text-muted-foreground">স্টকে আছে</p>
+                  <div className="flex items-center gap-2">
+                    <span className="text-3xl font-bold tabular-nums">{formatNumber(v.stock)}</span>
+                    <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", status.cls)}>{status.label}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button variant="stepper" size="icon" className="size-11" disabled={v.stock <= 0} onClick={() => stepMutation.mutate({ v, next: Math.max(0, v.stock - 1) })} aria-label={`${v.label} স্টক কমান`}>
+                    <Minus />
+                  </Button>
+                  <Button variant="stepper" size="icon" className="size-11" onClick={() => stepMutation.mutate({ v, next: v.stock + 1 })} aria-label={`${v.label} স্টক বাড়ান`}>
+                    <Plus />
+                  </Button>
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="stepper" size="icon" className="size-11" disabled={product.stock <= 0} onClick={() => stepMutation.mutate(Math.max(0, product.stock - 1))} aria-label="স্টক কমান">
-              <Minus />
-            </Button>
-            <Button variant="stepper" size="icon" className="size-11" onClick={() => stepMutation.mutate(product.stock + 1)} aria-label="স্টক বাড়ান">
-              <Plus />
-            </Button>
-          </div>
-        </div>
+          );
+        })}
+        {variants.length === 1 && (
+          <p className="-mt-2 text-xs text-muted-foreground">কোল ছাড়া দাম যোগ করতে উপরে এডিট বোতাম চাপুন।</p>
+        )}
 
         <div className="rounded-2xl border bg-card p-4 shadow-card">
           <label htmlFor="note" className="font-semibold">নোট</label>

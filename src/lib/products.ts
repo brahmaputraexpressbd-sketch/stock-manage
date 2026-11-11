@@ -1,8 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
+import { resizeImage } from "@/lib/image-resize";
+
 export const BUCKET = "product-images";
-export const LOW_STOCK_LIMIT = 5;
+export { LOW_STOCK_LIMIT, stockStatus, type StockStatus } from "@/lib/catalog";
 
 export type ProductRow = Tables<"products">;
 // image_url column stores the storage path; imageSrc is a signed, viewable link.
@@ -49,12 +51,14 @@ export async function fetchProduct(id: string): Promise<Product | null> {
   return { ...data, imageSrc };
 }
 
-export async function uploadProductImage(file: File): Promise<string> {
+/** Resizes the photo in the browser, then uploads it. Returns the storage path. */
+export async function uploadProductImage(original: File): Promise<string> {
+  const file = await resizeImage(original);
   const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
   const path = `${crypto.randomUUID()}.${ext}`;
   const { error } = await supabase.storage
     .from(BUCKET)
-    .upload(path, file, { contentType: file.type, upsert: false });
+    .upload(path, file, { contentType: file.type, upsert: false, cacheControl: "31536000" });
   if (error) throw error;
   return path;
 }
@@ -62,13 +66,6 @@ export async function uploadProductImage(file: File): Promise<string> {
 export async function removeProductImage(path: string | null) {
   if (!path) return;
   await supabase.storage.from(BUCKET).remove([path]);
-}
-
-export type StockStatus = "out" | "low" | "ok";
-export function stockStatus(stock: number): StockStatus {
-  if (stock <= 0) return "out";
-  if (stock <= LOW_STOCK_LIMIT) return "low";
-  return "ok";
 }
 
 const bnNumber = new Intl.NumberFormat("bn-BD", { maximumFractionDigits: 2 });
