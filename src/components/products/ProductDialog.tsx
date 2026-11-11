@@ -76,7 +76,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
     const priceNum = Number(price);
     const stockNum = Number(stock);
     let problem: string | null = null;
-    if (!trimmed) problem = "প্রডাক্টের নাম লিখুন";
+    if (!trimmed) problem = "বেডশিটের নাম লিখুন";
     else if (trimmed.length > 120) problem = "নাম ১২০ অক্ষরের মধ্যে রাখুন";
     else if (price === "" || Number.isNaN(priceNum) || priceNum < 0) problem = "সঠিক দাম লিখুন";
     else if (stock === "" || !Number.isInteger(stockNum) || stockNum < 0)
@@ -100,7 +100,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       if (error) throw error;
 
       if (oldPath && oldPath !== imagePath) await removeProductImage(oldPath);
-      toast.success(product ? "আপডেট হয়েছে" : "প্রডাক্ট যোগ হয়েছে");
+      toast.success(product ? "আপডেট হয়েছে" : "বেডশিট যোগ হয়েছে");
       onSaved();
       onOpenChange(false);
     } catch (err) {
@@ -116,7 +116,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl font-normal">
-            {product ? "প্রডাক্ট এডিট" : "নতুন প্রডাক্ট"}
+            {product ? "বেডশিট এডিট" : "নতুন বেডশিট"}
           </DialogTitle>
           <DialogDescription>ছবি, নাম, দাম আর স্টক দিন।</DialogDescription>
         </DialogHeader>
@@ -132,7 +132,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
             />
             {preview ? (
               <div className="relative overflow-hidden rounded-xl border bg-muted">
-                <img src={preview} alt="প্রডাক্টের ছবি" className="aspect-[4/3] w-full object-cover" />
+                <img src={preview} alt="বেডশিটের ছবি" className="aspect-[4/3] w-full object-cover" />
                 <div className="absolute inset-x-0 bottom-0 flex justify-between gap-2 p-2">
                   <Button type="button" size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
                     <ImagePlus /> ছবি বদলান
@@ -156,8 +156,8 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="p-name">প্রডাক্টের নাম</Label>
-            <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="যেমন: মিনিকেট চাল ৫ কেজি" className="h-11 text-base" maxLength={120} />
+            <Label htmlFor="p-name">বেডশিটের নাম</Label>
+            <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="যেমন: কটন বেডশিট (কিং সাইজ, নীল ফুল)" className="h-11 text-base" maxLength={120} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">

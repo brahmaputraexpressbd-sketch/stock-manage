@@ -20,6 +20,7 @@ export type Database = {
           id: string
           image_url: string | null
           name: string
+          note: string | null
           price: number
           stock: number
           updated_at: string
@@ -29,6 +30,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           name: string
+          note?: string | null
           price?: number
           stock?: number
           updated_at?: string
@@ -38,6 +40,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           name?: string
+          note?: string | null
           price?: number
           stock?: number
           updated_at?: string

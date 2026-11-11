@@ -82,8 +82,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "দোকানের খাতা" },
-      { name: "description", content: "প্রডাক্টের নাম, ছবি, দাম আর স্টক এক জায়গায়।" },
+      { title: "Worny's World" },
+      { name: "description", content: "Worny's World — বেডশিটের নাম, ছবি, দাম আর স্টক এক জায়গায়।" },
       { name: "theme-color", content: "#2f5d4a" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
