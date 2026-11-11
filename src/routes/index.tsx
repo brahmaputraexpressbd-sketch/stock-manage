@@ -47,6 +47,7 @@ import {
   pageList,
   paginate,
   stockValue,
+  summarizeCatalog,
   totalStock,
   uniquePrices,
   PAGE_SIZE,
@@ -174,32 +175,15 @@ function Index() {
   });
 
   const stats = useMemo(() => {
-    const total = products.reduce((s, p) => s + totalStock(p), 0);
-    const value = products.reduce((s, p) => s + stockValue(p), 0);
+    const summary = summarizeCatalog(products);
     const low = products.filter(needsRestock).length;
-    const outOfStock = products.filter((p) => totalStock(p) === 0).length;
-    const kolStock = products.reduce((s, p) => s + p.stock, 0);
-    const noKolStock = products.reduce(
-      (s, p) => s + (p.price_no_kol != null ? p.stock_no_kol : 0),
-      0,
-    );
-    const avgPrice =
-      products.length > 0
-        ? Math.round(products.reduce((s, p) => s + Number(p.price || 0), 0) / products.length)
-        : 0;
     const topStock = products.reduce(
       (best, p) => (totalStock(p) > (best ? totalStock(best) : -1) ? p : best),
       null as (typeof products)[0] | null,
     );
     return {
-      count: products.length,
-      totalStock: total,
-      value,
+      ...summary,
       low,
-      outOfStock,
-      kolStock,
-      noKolStock,
-      avgPrice,
       topStock: topStock && totalStock(topStock) > 0 ? topStock : null,
     };
   }, [products]);
@@ -215,9 +199,18 @@ function Index() {
 
   const prices = useMemo(() => uniquePrices(products), [products]);
 
+  const isFiltered = query.trim() !== "" || filter !== "all" || priceFilter !== null;
   const filtered = useMemo(
     () => filterProducts(products, { q: query, stock: filter, price: priceFilter }),
     [products, query, filter, priceFilter],
+  );
+  const filteredSummary = useMemo(
+    () => ({
+      count: filtered.length,
+      stock: filtered.reduce((s, p) => s + totalStock(p), 0),
+      value: filtered.reduce((s, p) => s + stockValue(p), 0),
+    }),
+    [filtered],
   );
   const { items: visible, page, pageCount } = paginate(filtered, search.page);
 
@@ -261,7 +254,7 @@ function Index() {
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-sm text-muted-foreground">
           <p>
             স্টকের মোট দাম:{" "}
-            <span className="font-semibold text-foreground">{formatTaka(stats.value)}</span>
+            <span className="font-semibold text-foreground">{formatTaka(stats.totalValue)}</span>
           </p>
           {stats.count > 0 && (
             <p>
@@ -271,35 +264,46 @@ function Index() {
           )}
         </div>
 
-        {!storageError && (
+        {(!storageError || stats.count > 0) && (
           <div className="rounded-2xl border bg-card p-3 shadow-card">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                <Database className="size-3.5 text-primary" />
-                ছবির স্টোরেজ (Supabase Free)
-              </span>
-              <span className="font-semibold tabular-nums text-foreground">
-                {storageEstimate
-                  ? `${formatNumber(storageEstimate.usedMB)} / ${formatNumber(storageEstimate.limitMB)} MB (${formatNumber(storageEstimate.usedPercent)}%)`
-                  : "হিসাব হচ্ছে…"}
-              </span>
-            </div>
-            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className={cn(
-                  "h-full rounded-full transition-all",
-                  (storageEstimate?.usedPercent ?? 0) > 85 ? "bg-destructive" : "bg-primary",
-                )}
-                style={{
-                  width: `${Math.min(100, Math.max(storageEstimate?.usedPercent ?? 0, storageEstimate && storageEstimate.usedMB > 0 ? 2 : 0))}%`,
-                }}
-              />
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            {!storageError && (
+              <>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                    <Database className="size-3.5 text-primary" />
+                    ছবির স্টোরেজ (Supabase Free)
+                  </span>
+                  <span className="font-semibold tabular-nums text-foreground">
+                    {storageEstimate
+                      ? `${formatNumber(storageEstimate.usedMB)} / ${formatNumber(storageEstimate.limitMB)} MB (${formatNumber(storageEstimate.usedPercent)}%)`
+                      : "হিসাব হচ্ছে…"}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all",
+                      (storageEstimate?.usedPercent ?? 0) > 85 ? "bg-destructive" : "bg-primary",
+                    )}
+                    style={{
+                      width: `${Math.min(100, Math.max(storageEstimate?.usedPercent ?? 0, storageEstimate && storageEstimate.usedMB > 0 ? 2 : 0))}%`,
+                    }}
+                  />
+                </div>
+              </>
+            )}
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground",
+                !storageError && "mt-1.5",
+              )}
+            >
               <span>
-                {storageEstimate
-                  ? `বাকি ${formatNumber(storageEstimate.remainingMB)} MB — আরও প্রায় ${formatNumber(storageEstimate.estimatedMore)}টি ছবিসহ বেডশিট রাখা যাবে`
-                  : "স্টোরেজ তথ্য লোড হচ্ছে…"}
+                {!storageError
+                  ? storageEstimate
+                    ? `বাকি ${formatNumber(storageEstimate.remainingMB)} MB — আরও প্রায় ${formatNumber(storageEstimate.estimatedMore)}টি ছবিসহ বেডশিট রাখা যাবে`
+                    : "স্টোরেজ তথ্য লোড হচ্ছে…"
+                  : "স্টক ও দামের বিস্তারিত হিসাব"}
               </span>
               {stats.count > 0 && (
                 <button
@@ -313,25 +317,95 @@ function Index() {
             </div>
 
             {showInsights && stats.count > 0 && (
-              <div className="mt-2.5 grid grid-cols-2 gap-2 border-t pt-2.5 text-xs">
-                <div className="rounded-xl bg-muted/60 p-2">
-                  <p className="text-muted-foreground">পুরো স্টক শেষ</p>
-                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
-                    {formatNumber(stats.outOfStock)}টি ডিজাইন
-                  </p>
-                </div>
-                <div className="rounded-xl bg-muted/60 p-2">
-                  <p className="text-muted-foreground">কোল সহ / ছাড়া পিস</p>
-                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
-                    {formatNumber(stats.kolStock)} / {formatNumber(stats.noKolStock)}
-                  </p>
-                </div>
-                {stats.topStock && (
-                  <div className="col-span-2 rounded-xl bg-muted/60 p-2">
-                    <p className="text-muted-foreground">সবচেয়ে বেশি স্টক</p>
-                    <p className="mt-0.5 truncate text-sm font-semibold text-foreground">
-                      {stats.topStock.name} ({formatNumber(totalStock(stats.topStock))} পিস)
+              <div className="mt-2.5 space-y-2 border-t pt-2.5 text-xs">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl bg-success/50 p-2 text-center">
+                    <p className="text-muted-foreground">পর্যাপ্ত (&gt;5)</p>
+                    <p className="mt-0.5 text-sm font-semibold tabular-nums text-success-foreground">
+                      {formatNumber(stats.okCount)}টি
                     </p>
+                  </div>
+                  <div className="rounded-xl bg-warning/40 p-2 text-center">
+                    <p className="text-muted-foreground">কম (1–5)</p>
+                    <p className="mt-0.5 text-sm font-semibold tabular-nums text-warning-foreground">
+                      {formatNumber(stats.lowCount)}টি
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-destructive/10 p-2 text-center">
+                    <p className="text-muted-foreground">শেষ (0)</p>
+                    <p className="mt-0.5 text-sm font-semibold tabular-nums text-destructive">
+                      {formatNumber(stats.outCount)}টি
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-muted/60 p-2">
+                    <p className="text-muted-foreground">কোল সহ স্টক</p>
+                    <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                      {formatNumber(stats.kolStock)} পিস
+                    </p>
+                    <p className="text-[11px] tabular-nums text-muted-foreground">
+                      মূল্য: {formatTaka(stats.kolValue)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-muted/60 p-2">
+                    <p className="text-muted-foreground">কোল ছাড়া স্টক</p>
+                    <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                      {formatNumber(stats.noKolStock)} পিস
+                    </p>
+                    <p className="text-[11px] tabular-nums text-muted-foreground">
+                      মূল্য: {formatTaka(stats.noKolValue)}
+                    </p>
+                  </div>
+                  {stats.minPrice !== null && stats.maxPrice !== null && (
+                    <div className="rounded-xl bg-muted/60 p-2">
+                      <p className="text-muted-foreground">দাম রেঞ্জ</p>
+                      <p className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                        {formatTaka(stats.minPrice)} – {formatTaka(stats.maxPrice)}
+                      </p>
+                    </div>
+                  )}
+                  {stats.topStock && (
+                    <div className="rounded-xl bg-muted/60 p-2">
+                      <p className="text-muted-foreground">সবচেয়ে বেশি স্টক</p>
+                      <p className="mt-0.5 truncate text-sm font-semibold text-foreground">
+                        {stats.topStock.name} ({formatNumber(totalStock(stats.topStock))} পিস)
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {stats.priceBreakdown.length > 0 && (
+                  <div className="rounded-xl bg-muted/60 p-2">
+                    <p className="mb-1.5 font-medium text-muted-foreground">
+                      দাম অনুযায়ী স্টক (ট্যাপ করলে ফিল্টার হবে)
+                    </p>
+                    <div className="space-y-1">
+                      {stats.priceBreakdown.map((row) => (
+                        <button
+                          key={row.price}
+                          type="button"
+                          onClick={() =>
+                            setSearch({ price: priceFilter === row.price ? 0 : row.price })
+                          }
+                          className={cn(
+                            "flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-background",
+                            priceFilter === row.price && "bg-background ring-1 ring-primary/40",
+                          )}
+                        >
+                          <span className="font-semibold tabular-nums text-foreground">
+                            {formatTaka(row.price)}
+                          </span>
+                          <span className="tabular-nums text-muted-foreground">
+                            {formatNumber(row.designCount)}টি · {formatNumber(row.stock)} পিস
+                          </span>
+                          <span className="font-medium tabular-nums text-foreground">
+                            {formatTaka(row.value)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -385,6 +459,22 @@ function Index() {
               </PriceChip>
             ))}
           </div>
+        )}
+        {isFiltered && !isLoading && !isError && filtered.length > 0 && (
+          <p className="px-1 text-xs text-muted-foreground">
+            এই ফিল্টারে:{" "}
+            <span className="font-semibold tabular-nums text-foreground">
+              {formatNumber(filteredSummary.count)}টি
+            </span>{" "}
+            ডিজাইন ·{" "}
+            <span className="font-semibold tabular-nums text-foreground">
+              {formatNumber(filteredSummary.stock)}
+            </span>{" "}
+            পিস ·{" "}
+            <span className="font-semibold tabular-nums text-foreground">
+              {formatTaka(filteredSummary.value)}
+            </span>
+          </p>
         )}
       </div>
 

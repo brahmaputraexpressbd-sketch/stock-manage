@@ -91,3 +91,95 @@ export function pageList(page: number, pageCount: number): (number | "gap")[] {
   out.push(pageCount);
   return out;
 }
+
+export type PriceBreakdown = {
+  price: number;
+  designCount: number;
+  stock: number;
+  value: number;
+};
+
+export type CatalogSummary = {
+  count: number;
+  totalStock: number;
+  totalValue: number;
+  avgPrice: number;
+  minPrice: number | null;
+  maxPrice: number | null;
+  okCount: number;
+  lowCount: number;
+  outCount: number;
+  kolStock: number;
+  kolValue: number;
+  noKolStock: number;
+  noKolValue: number;
+  priceBreakdown: PriceBreakdown[];
+};
+
+/** Computes aggregate stock, value, status counts, variant totals, and per-price breakdown. */
+export function summarizeCatalog<T extends CatalogItem>(products: T[]): CatalogSummary {
+  let okCount = 0;
+  let lowCount = 0;
+  let outCount = 0;
+  let kolStock = 0;
+  let kolValue = 0;
+  let noKolStock = 0;
+  let noKolValue = 0;
+  let priceSum = 0;
+
+  const byPrice = new Map<number, { designs: Set<number>; stock: number; value: number }>();
+
+  products.forEach((p, idx) => {
+    const status = stockStatus(totalStock(p));
+    if (status === "ok") okCount += 1;
+    else if (status === "low") lowCount += 1;
+    else outCount += 1;
+
+    priceSum += Number(p.price || 0);
+
+    for (const v of variantsOf(p)) {
+      const val = v.stock * v.price;
+      if (v.key === "kol") {
+        kolStock += v.stock;
+        kolValue += val;
+      } else {
+        noKolStock += v.stock;
+        noKolValue += val;
+      }
+      let bucket = byPrice.get(v.price);
+      if (!bucket) {
+        bucket = { designs: new Set<number>(), stock: 0, value: 0 };
+        byPrice.set(v.price, bucket);
+      }
+      bucket.designs.add(idx);
+      bucket.stock += v.stock;
+      bucket.value += val;
+    }
+  });
+
+  const priceBreakdown: PriceBreakdown[] = [...byPrice.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([price, b]) => ({
+      price,
+      designCount: b.designs.size,
+      stock: b.stock,
+      value: b.value,
+    }));
+
+  return {
+    count: products.length,
+    totalStock: kolStock + noKolStock,
+    totalValue: kolValue + noKolValue,
+    avgPrice: products.length > 0 ? Math.round(priceSum / products.length) : 0,
+    minPrice: priceBreakdown[0]?.price ?? null,
+    maxPrice: priceBreakdown.at(-1)?.price ?? null,
+    okCount,
+    lowCount,
+    outCount,
+    kolStock,
+    kolValue,
+    noKolStock,
+    noKolValue,
+    priceBreakdown,
+  };
+}

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { filterProducts, paginate, uniquePrices, variantsOf } from "@/lib/catalog";
+import {
+  filterProducts,
+  paginate,
+  summarizeCatalog,
+  uniquePrices,
+  variantsOf,
+} from "@/lib/catalog";
 import { fitWithin } from "@/lib/image-resize";
 
 const make = (
@@ -64,5 +70,31 @@ describe("bedsheet listing rules", () => {
   it("photos shrink to at most 1200px, keeping their shape", () => {
     expect(fitWithin(4000, 3000)).toEqual({ width: 1200, height: 900 });
     expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600 });
+  });
+
+  it("summarizes stock status, variants, price range, and per-price breakdown", () => {
+    const list = [
+      make("ok-item", 1080, 980, 8, 2), // total 10 (ok) -> kol 8*1080=8640, noKol 2*980=1960
+      make("low-item", 1080, null, 3, 0), // total 3 (low) -> kol 3*1080=3240
+      make("out-item", 1240, null, 0, 0), // total 0 (out)
+    ];
+    const summary = summarizeCatalog(list);
+    expect(summary.count).toBe(3);
+    expect(summary.okCount).toBe(1);
+    expect(summary.lowCount).toBe(1);
+    expect(summary.outCount).toBe(1);
+    expect(summary.kolStock).toBe(11);
+    expect(summary.kolValue).toBe(11880);
+    expect(summary.noKolStock).toBe(2);
+    expect(summary.noKolValue).toBe(1960);
+    expect(summary.totalStock).toBe(13);
+    expect(summary.totalValue).toBe(13840);
+    expect(summary.minPrice).toBe(980);
+    expect(summary.maxPrice).toBe(1240);
+    expect(summary.priceBreakdown).toEqual([
+      { price: 980, designCount: 1, stock: 2, value: 1960 },
+      { price: 1080, designCount: 2, stock: 11, value: 11880 },
+      { price: 1240, designCount: 1, stock: 0, value: 0 },
+    ]);
   });
 });
