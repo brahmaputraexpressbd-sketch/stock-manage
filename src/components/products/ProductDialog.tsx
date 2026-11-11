@@ -1,0 +1,186 @@
+import { useEffect, useRef, useState } from "react";
+import { ImagePlus, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
+import { removeProductImage, uploadProductImage, type Product } from "@/lib/products";
+
+type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  product: Product | null;
+  onSaved: () => void;
+};
+
+export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState("");
+  const [stock, setStock] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(product?.name ?? "");
+    setPrice(product ? String(product.price) : "");
+    setStock(product ? String(product.stock) : "");
+    setFile(null);
+    setPreview(product?.imageSrc ?? null);
+    setRemoveImage(false);
+  }, [open, product]);
+
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const pickFile = (f: File | undefined) => {
+    if (!f) return;
+    if (!f.type.startsWith("image/")) {
+      toast.error("শুধু ছবি ফাইল দিন");
+      return;
+    }
+    if (f.size > 10 * 1024 * 1024) {
+      toast.error("ছবি ১০ MB এর কম হতে হবে");
+      return;
+    }
+    setFile(f);
+    setRemoveImage(false);
+  };
+
+  const clearImage = () => {
+    setFile(null);
+    setPreview(null);
+    setRemoveImage(true);
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    const priceNum = Number(price);
+    const stockNum = Number(stock);
+    let problem: string | null = null;
+    if (!trimmed) problem = "প্রডাক্টের নাম লিখুন";
+    else if (trimmed.length > 120) problem = "নাম ১২০ অক্ষরের মধ্যে রাখুন";
+    else if (price === "" || Number.isNaN(priceNum) || priceNum < 0) problem = "সঠিক দাম লিখুন";
+    else if (stock === "" || !Number.isInteger(stockNum) || stockNum < 0)
+      problem = "স্টক পূর্ণ সংখ্যায় লিখুন (০ বা বেশি)";
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      let imagePath = product?.image_url ?? null;
+      const oldPath = product?.image_url ?? null;
+      if (file) imagePath = await uploadProductImage(file);
+      else if (removeImage) imagePath = null;
+
+      const payload = { name: trimmed, price: priceNum, stock: stockNum, image_url: imagePath };
+      const { error } = product
+        ? await supabase.from("products").update(payload).eq("id", product.id)
+        : await supabase.from("products").insert(payload);
+      if (error) throw error;
+
+      if (oldPath && oldPath !== imagePath) await removeProductImage(oldPath);
+      toast.success(product ? "আপডেট হয়েছে" : "প্রডাক্ট যোগ হয়েছে");
+      onSaved();
+      onOpenChange(false);
+    } catch (err) {
+      console.error(err);
+      toast.error("সেভ করা যায়নি, আবার চেষ্টা করুন");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="font-display text-2xl font-normal">
+            {product ? "প্রডাক্ট এডিট" : "নতুন প্রডাক্ট"}
+          </DialogTitle>
+          <DialogDescription>ছবি, নাম, দাম আর স্টক দিন।</DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={save} className="space-y-4">
+          <div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => pickFile(e.target.files?.[0])}
+            />
+            {preview ? (
+              <div className="relative overflow-hidden rounded-xl border bg-muted">
+                <img src={preview} alt="প্রডাক্টের ছবি" className="aspect-[4/3] w-full object-cover" />
+                <div className="absolute inset-x-0 bottom-0 flex justify-between gap-2 p-2">
+                  <Button type="button" size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
+                    <ImagePlus /> ছবি বদলান
+                  </Button>
+                  <Button type="button" size="sm" variant="secondary" onClick={clearImage} aria-label="ছবি সরান">
+                    <X />
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-input bg-muted text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+              >
+                <ImagePlus className="size-8" />
+                <span className="font-medium">ছবি আপলোড করুন</span>
+                <span className="text-xs">গ্যালারি বা ক্যামেরা থেকে</span>
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="p-name">প্রডাক্টের নাম</Label>
+            <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="যেমন: মিনিকেট চাল ৫ কেজি" className="h-11 text-base" maxLength={120} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="p-price">দাম (৳)</Label>
+              <Input id="p-price" type="number" inputMode="decimal" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="০" className="h-11 text-base" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="p-stock">স্টক (পিস)</Label>
+              <Input id="p-stock" type="number" inputMode="numeric" min={0} step="1" value={stock} onChange={(e) => setStock(e.target.value)} placeholder="০" className="h-11 text-base" />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 pt-2">
+            <Button type="button" variant="outline" className="h-11" onClick={() => onOpenChange(false)} disabled={saving}>
+              বাতিল
+            </Button>
+            <Button type="submit" className="h-11 text-base" disabled={saving}>
+              {saving && <Loader2 className="animate-spin" />}
+              {product ? "আপডেট করুন" : "সেভ করুন"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

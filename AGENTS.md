@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Products live in the `products` table with open anon CRUD policies; the owner explicitly wants no login, so do not add auth gates.
+- Product photos go in the private `product-images` bucket (public buckets are blocked in this workspace); `products.image_url` stores the storage path and the UI shows signed URLs from `src/lib/products.ts`.
+- Product data is read/written from the browser Supabase client via React Query (`productsQueryKey`); invalidate that key after writes.
