@@ -22,7 +22,9 @@ export type Database = {
           name: string
           note: string | null
           price: number
+          price_no_kol: number | null
           stock: number
+          stock_no_kol: number
           updated_at: string
         }
         Insert: {
@@ -32,7 +34,9 @@ export type Database = {
           name: string
           note?: string | null
           price?: number
+          price_no_kol?: number | null
           stock?: number
+          stock_no_kol?: number
           updated_at?: string
         }
         Update: {
@@ -42,7 +46,9 @@ export type Database = {
           name?: string
           note?: string | null
           price?: number
+          price_no_kol?: number | null
           stock?: number
+          stock_no_kol?: number
           updated_at?: string
         }
         Relationships: []
