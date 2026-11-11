@@ -32,10 +32,10 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "দোকানের খাতা — প্রডাক্ট, দাম ও স্টক" },
-      { name: "description", content: "ছবিসহ প্রডাক্টের নাম, দাম আর স্টক এক জায়গায় লিখে রাখুন ও আপডেট করুন।" },
-      { property: "og:title", content: "দোকানের খাতা — প্রডাক্ট, দাম ও স্টক" },
-      { property: "og:description", content: "ছবিসহ প্রডাক্টের নাম, দাম আর স্টক এক জায়গায় লিখে রাখুন ও আপডেট করুন।" },
+      { title: "Worny's World — বেডশিট, দাম ও স্টক" },
+      { name: "description", content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।" },
+      { property: "og:title", content: "Worny's World — বেডশিট, দাম ও স্টক" },
+      { property: "og:description", content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -126,13 +126,13 @@ function Index() {
   return (
     <div className="mx-auto min-h-screen max-w-2xl pb-28">
       <header className="bg-hero px-5 pb-16 pt-8 text-primary-foreground sm:rounded-b-3xl">
-        <p className="text-sm opacity-80">আমার দোকান</p>
-        <h1 className="font-display text-4xl">দোকানের খাতা</h1>
-        <p className="mt-1 text-sm opacity-80">নাম, দাম, স্টক — আর ভুলবেন না।</p>
+        <p className="text-sm opacity-80">বেডশিট কালেকশন</p>
+        <h1 className="font-display text-4xl tracking-tight">Worny's World</h1>
+        <p className="mt-1 text-sm opacity-80">প্রতিটা বেডশিটের নাম, দাম, স্টক — আর ভুলবেন না।</p>
       </header>
 
       <section className="-mt-11 grid grid-cols-3 gap-2 px-4">
-        <Stat label="প্রডাক্ট" value={formatNumber(stats.count)} />
+        <Stat label="বেডশিট" value={formatNumber(stats.count)} />
         <Stat label="মোট স্টক" value={formatNumber(stats.totalStock)} />
         <Stat label="কম/শেষ" value={formatNumber(stats.low)} highlight={stats.low > 0} />
       </section>
@@ -146,7 +146,7 @@ function Index() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="প্রডাক্ট খুঁজুন…"
+            placeholder="বেডশিট খুঁজুন…"
             className="h-11 rounded-xl bg-card pl-9 text-base"
           />
         </div>
@@ -184,11 +184,11 @@ function Index() {
           <div className="flex flex-col items-center py-16 text-center text-muted-foreground">
             <PackageOpen className="size-12" />
             <p className="mt-3 font-medium text-foreground">
-              {products.length === 0 ? "এখনো কোনো প্রডাক্ট নেই" : "কিছু পাওয়া যায়নি"}
+              {products.length === 0 ? "এখনো কোনো বেডশিট যোগ করা হয়নি" : "কিছু পাওয়া যায়নি"}
             </p>
             {products.length === 0 && (
               <Button className="mt-4" onClick={openNew}>
-                <Plus /> প্রথম প্রডাক্ট যোগ করুন
+                <Plus /> প্রথম বেডশিট যোগ করুন
               </Button>
             )}
           </div>
@@ -212,7 +212,7 @@ function Index() {
 
       <div className="fixed inset-x-0 bottom-5 z-20 flex justify-center">
         <Button variant="fab" size="fab" onClick={openNew}>
-          <Plus className="!size-5" /> নতুন প্রডাক্ট
+          <Plus className="!size-5" /> নতুন বেডশিট
         </Button>
       </div>
 

@@ -33,6 +33,22 @@ export async function fetchProducts(): Promise<Product[]> {
   }));
 }
 
+export const productQueryKey = (id: string) => ["products", id] as const;
+
+export async function fetchProduct(id: string): Promise<Product | null> {
+  const { data, error } = await supabase.from("products").select("*").eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  let imageSrc: string | null = null;
+  if (data.image_url) {
+    const { data: signed } = await supabase.storage
+      .from(BUCKET)
+      .createSignedUrl(data.image_url, 60 * 60 * 24);
+    imageSrc = signed?.signedUrl ?? null;
+  }
+  return { ...data, imageSrc };
+}
+
 export async function uploadProductImage(file: File): Promise<string> {
   const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
   const path = `${crypto.randomUUID()}.${ext}`;
