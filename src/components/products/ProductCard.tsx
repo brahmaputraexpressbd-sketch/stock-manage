@@ -46,7 +46,7 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
           <Link to="/products/$id" params={{ id: product.id }} className="min-w-0">
             <h3 className="line-clamp-2 font-semibold leading-snug">{product.name}</h3>
             {product.note && (
-              <p className="line-clamp-1 text-xs text-muted-foreground">📝 {product.note}</p>
+              <p className="line-clamp-1 text-xs text-muted-foreground">নোট: {product.note}</p>
             )}
           </Link>
           <div className="-mr-1 -mt-1 flex shrink-0">
