@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   filterProducts,
   paginate,
+  stockValue,
   summarizeCatalog,
+  totalStock,
   uniquePrices,
   variantsOf,
 } from "@/lib/catalog";
@@ -65,6 +67,17 @@ describe("bedsheet listing rules", () => {
   it("কোল ছাড়া exists only when it has a price", () => {
     expect(variantsOf(make("a", 1080)).map((v) => v.label)).toEqual(["কোল সহ"]);
     expect(variantsOf(make("b", 1080, 980)).map((v) => v.price)).toEqual([1080, 980]);
+  });
+
+  it("supports bedsheet with only কোল ছাড়া", () => {
+    const onlyNoKol = make("c", 0, 980, 0, 20);
+    const vs = variantsOf(onlyNoKol);
+    expect(vs).toHaveLength(1);
+    expect(vs[0]?.label).toBe("কোল ছাড়া");
+    expect(vs[0]?.price).toBe(980);
+    expect(vs[0]?.stock).toBe(20);
+    expect(totalStock(onlyNoKol)).toBe(20);
+    expect(stockValue(onlyNoKol)).toBe(19600);
   });
 
   it("photos shrink to at most 1200px, keeping their shape", () => {

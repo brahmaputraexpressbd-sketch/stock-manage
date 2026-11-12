@@ -253,7 +253,9 @@ function ProductDetail() {
         })}
         {variants.length === 1 && (
           <p className="-mt-2 text-xs text-muted-foreground">
-            কোল ছাড়া দাম যোগ করতে উপরে এডিট বোতাম চাপুন।
+            {variants[0] && variants[0].key === "kol"
+              ? "কোল ছাড়া দাম যোগ করতে উপরে এডিট বোতাম চাপুন।"
+              : "কোল সহ দাম যোগ করতে উপরে এডিট বোতাম চাপুন।"}
           </p>
         )}
 

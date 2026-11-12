@@ -26,18 +26,42 @@ export type Variant = {
   stockField: "stock" | "stock_no_kol";
 };
 
-/** কোল সহ always exists; কোল ছাড়া exists only when it has a price. */
+/**
+ * Returns available variants.
+ * A product can have "কোল সহ", "কোল ছাড়া", or both.
+ * If price_no_kol is set, "কোল ছাড়া" exists.
+ * "কোল সহ" exists if price > 0, or if "কোল ছাড়া" is not set.
+ */
 export function variantsOf(p: CatalogItem): Variant[] {
-  const list: Variant[] = [
-    { key: "kol", label: "কোল সহ", price: Number(p.price), stock: p.stock, stockField: "stock" },
-  ];
-  if (p.price_no_kol !== null && p.price_no_kol !== "") {
+  const list: Variant[] = [];
+  const hasNoKol = p.price_no_kol !== null && p.price_no_kol !== "" && Number(p.price_no_kol) > 0;
+  const hasKol = Number(p.price) > 0 || (!hasNoKol && p.price !== null && p.price !== "");
+
+  if (hasKol) {
+    list.push({
+      key: "kol",
+      label: "কোল সহ",
+      price: Number(p.price || 0),
+      stock: p.stock ?? 0,
+      stockField: "stock",
+    });
+  }
+  if (hasNoKol) {
     list.push({
       key: "no_kol",
       label: "কোল ছাড়া",
       price: Number(p.price_no_kol),
-      stock: p.stock_no_kol,
+      stock: p.stock_no_kol ?? 0,
       stockField: "stock_no_kol",
+    });
+  }
+  if (list.length === 0) {
+    list.push({
+      key: "kol",
+      label: "কোল সহ",
+      price: Number(p.price || 0),
+      stock: p.stock ?? 0,
+      stockField: "stock",
     });
   }
   return list;
@@ -135,9 +159,10 @@ export function summarizeCatalog<T extends CatalogItem>(products: T[]): CatalogS
     else if (status === "low") lowCount += 1;
     else outCount += 1;
 
-    priceSum += Number(p.price || 0);
+    const vs = variantsOf(p);
+    priceSum += vs[0]?.price ?? Number(p.price || 0);
 
-    for (const v of variantsOf(p)) {
+    for (const v of vs) {
       const val = v.stock * v.price;
       if (v.key === "kol") {
         kolStock += v.stock;
