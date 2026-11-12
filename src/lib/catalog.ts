@@ -83,16 +83,27 @@ export function uniquePrices(products: CatalogItem[]): number[] {
 }
 
 export type StockFilter = "all" | "low" | "out";
-export type ListFilters = { q: string; stock: StockFilter; price: number | null };
+export type VariantFilter = "all" | "kol" | "no_kol";
+export type ListFilters = {
+  q: string;
+  stock: StockFilter;
+  variant?: VariantFilter;
+  price: number | null;
+};
 
 export function filterProducts<T extends CatalogItem>(products: T[], f: ListFilters): T[] {
   const q = f.q.trim().toLowerCase();
   return products.filter((p) => {
     if (q && !p.name.toLowerCase().includes(q)) return false;
     const vs = variantsOf(p);
-    if (f.price !== null && !vs.some((v) => v.price === f.price)) return false;
-    if (f.stock === "low") return vs.some((v) => stockStatus(v.stock) === "low");
-    if (f.stock === "out") return vs.some((v) => stockStatus(v.stock) === "out");
+    if (f.variant === "kol" && !vs.some((v) => v.key === "kol")) return false;
+    if (f.variant === "no_kol" && !vs.some((v) => v.key === "no_kol")) return false;
+
+    const targetVs = !f.variant || f.variant === "all" ? vs : vs.filter((v) => v.key === f.variant);
+
+    if (f.price !== null && !targetVs.some((v) => v.price === f.price)) return false;
+    if (f.stock === "low") return targetVs.some((v) => stockStatus(v.stock) === "low");
+    if (f.stock === "out") return targetVs.some((v) => stockStatus(v.stock) === "out");
     return true;
   });
 }

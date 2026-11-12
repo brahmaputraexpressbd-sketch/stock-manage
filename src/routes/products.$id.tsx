@@ -157,6 +157,71 @@ function ProductDetail() {
   }
 
   const variants = variantsOf(product);
+  const kolVariant = variants.find((v) => v.key === "kol");
+  const noKolVariant = variants.find((v) => v.key === "no_kol");
+
+  const renderDetailActiveVariant = (v: Variant) => {
+    const isOutOfStock = v.stock <= 0;
+    const status = statusStyle[stockStatus(v.stock)];
+    return (
+      <div key={v.key} className="rounded-2xl border bg-card p-4 shadow-card">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="font-semibold">{v.label}</p>
+          <p className="font-display text-2xl text-primary">{formatTaka(v.price)}</p>
+        </div>
+        <div className="mt-2 flex items-center justify-between">
+          <div>
+            <p className="text-sm text-muted-foreground">স্টকে আছে</p>
+            <div className="flex items-center gap-2">
+              {isOutOfStock ? (
+                <span className="text-2xl font-bold text-destructive">নেই</span>
+              ) : (
+                <span className="text-3xl font-bold tabular-nums">{formatNumber(v.stock)}</span>
+              )}
+              <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", status.cls)}>
+                {status.label}
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="stepper"
+              size="icon"
+              className="size-11"
+              disabled={isOutOfStock}
+              onClick={() => stepMutation.mutate({ v, next: Math.max(0, v.stock - 1) })}
+              aria-label={`${v.label} স্টক কমান`}
+            >
+              <Minus />
+            </Button>
+            <Button
+              variant="stepper"
+              size="icon"
+              className="size-11"
+              onClick={() => stepMutation.mutate({ v, next: v.stock + 1 })}
+              aria-label={`${v.label} স্টক বাড়ান`}
+            >
+              <Plus />
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderDetailMissingVariant = (label: string) => (
+    <div key={label} className="rounded-2xl border border-dashed bg-muted/20 p-4 shadow-card">
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="font-semibold text-muted-foreground">{label}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">এই ডিজাইনে {label} অপশনটি নেই</p>
+        </div>
+        <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+          নেই
+        </span>
+      </div>
+    </div>
+  );
   const noteChanged = note.trim() !== (product.note ?? "").trim();
 
   return (
@@ -206,51 +271,10 @@ function ProductDetail() {
       <div className="animate-rise -mt-6 space-y-4 rounded-t-3xl bg-background px-5 pt-6">
         <h1 className="font-display text-3xl leading-tight">{product.name}</h1>
 
-        {variants.map((v) => {
-          const status = statusStyle[stockStatus(v.stock)];
-          return (
-            <div key={v.key} className="rounded-2xl border bg-card p-4 shadow-card">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="font-semibold">{v.label}</p>
-                <p className="font-display text-2xl text-primary">{formatTaka(v.price)}</p>
-              </div>
-              <div className="mt-2 flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">স্টকে আছে</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-3xl font-bold tabular-nums">{formatNumber(v.stock)}</span>
-                    <span
-                      className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", status.cls)}
-                    >
-                      {status.label}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="stepper"
-                    size="icon"
-                    className="size-11"
-                    disabled={v.stock <= 0}
-                    onClick={() => stepMutation.mutate({ v, next: Math.max(0, v.stock - 1) })}
-                    aria-label={`${v.label} স্টক কমান`}
-                  >
-                    <Minus />
-                  </Button>
-                  <Button
-                    variant="stepper"
-                    size="icon"
-                    className="size-11"
-                    onClick={() => stepMutation.mutate({ v, next: v.stock + 1 })}
-                    aria-label={`${v.label} স্টক বাড়ান`}
-                  >
-                    <Plus />
-                  </Button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {kolVariant ? renderDetailActiveVariant(kolVariant) : renderDetailMissingVariant("কোল সহ")}
+        {noKolVariant
+          ? renderDetailActiveVariant(noKolVariant)
+          : renderDetailMissingVariant("কোল ছাড়া")}
         {variants.length === 1 && (
           <p className="-mt-2 text-xs text-muted-foreground">
             {variants[0] && variants[0].key === "kol"

@@ -80,6 +80,42 @@ describe("bedsheet listing rules", () => {
     expect(stockValue(onlyNoKol)).toBe(19600);
   });
 
+  it("filters products by variant (kol vs no_kol)", () => {
+    const list = [
+      make("only-kol", 1080, null, 10, 0),
+      make("only-no-kol", 0, 980, 0, 15),
+      make("both", 1080, 980, 5, 5),
+    ];
+    expect(
+      filterProducts(list, { q: "", stock: "all", variant: "kol", price: null }).map((p) => p.name),
+    ).toEqual(["only-kol", "both"]);
+    expect(
+      filterProducts(list, { q: "", stock: "all", variant: "no_kol", price: null }).map(
+        (p) => p.name,
+      ),
+    ).toEqual(["only-no-kol", "both"]);
+    expect(
+      filterProducts(list, { q: "", stock: "all", variant: "all", price: null }).map((p) => p.name),
+    ).toEqual(["only-kol", "only-no-kol", "both"]);
+  });
+
+  it("filters products by variant combined with stock status", () => {
+    const list = [
+      make("a", 1080, 980, 10, 0), // kol is ok (10), no_kol is out (0)
+      make("b", 1080, 980, 0, 10), // kol is out (0), no_kol is ok (10)
+    ];
+    // Asking for no_kol that are out of stock
+    expect(
+      filterProducts(list, { q: "", stock: "out", variant: "no_kol", price: null }).map(
+        (p) => p.name,
+      ),
+    ).toEqual(["a"]);
+    // Asking for kol that are out of stock
+    expect(
+      filterProducts(list, { q: "", stock: "out", variant: "kol", price: null }).map((p) => p.name),
+    ).toEqual(["b"]);
+  });
+
   it("photos shrink to at most 1200px, keeping their shape", () => {
     expect(fitWithin(4000, 3000)).toEqual({ width: 1200, height: 900 });
     expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600 });

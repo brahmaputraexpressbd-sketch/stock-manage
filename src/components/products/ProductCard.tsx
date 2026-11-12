@@ -22,7 +22,81 @@ export const statusStyle = {
 
 export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: Props) {
   const variants = variantsOf(product);
+  const kolVariant = variants.find((v) => v.key === "kol");
+  const noKolVariant = variants.find((v) => v.key === "no_kol");
   const imgSrc = product.thumbSrc ?? product.imageSrc;
+
+  const renderActiveVariant = (v: Variant) => {
+    const isOutOfStock = v.stock <= 0;
+    const status = statusStyle[stockStatus(v.stock)];
+    return (
+      <div key={v.key} className="flex items-center justify-between gap-2">
+        <Link to="/products/$id" params={{ id: product.id }} className="min-w-0 leading-tight">
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span
+              className={cn("size-2 rounded-full min-[400px]:hidden", status.cls)}
+              aria-label={status.label}
+            />
+            {v.label}
+          </span>
+          <span className="font-display text-lg text-primary">{formatTaka(v.price)}</span>
+        </Link>
+        <div className="flex items-center gap-1.5">
+          <span
+            className={cn(
+              "hidden rounded-full px-2 py-0.5 text-[11px] font-semibold min-[400px]:inline",
+              status.cls,
+            )}
+          >
+            {status.label}
+          </span>
+          <Button
+            variant="stepper"
+            size="icon"
+            className="size-8"
+            disabled={busy || isOutOfStock}
+            onClick={() => onStep(v, -1)}
+            aria-label={`${v.label} স্টক কমান`}
+          >
+            <Minus />
+          </Button>
+          <span className="min-w-8 text-center text-lg font-bold tabular-nums">
+            {isOutOfStock ? (
+              <span className="text-xs font-bold text-destructive">নেই</span>
+            ) : (
+              formatNumber(v.stock)
+            )}
+          </span>
+          <Button
+            variant="stepper"
+            size="icon"
+            className="size-8"
+            disabled={busy}
+            onClick={() => onStep(v, 1)}
+            aria-label={`${v.label} স্টক বাড়ান`}
+          >
+            <Plus />
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderMissingVariant = (label: string) => (
+    <div
+      key={label}
+      className="flex items-center justify-between gap-2 py-1 text-xs text-muted-foreground"
+    >
+      <span className="flex items-center gap-1.5 font-medium">
+        <span className="size-1.5 rounded-full bg-muted-foreground/30" />
+        {label}
+      </span>
+      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+        নেই
+      </span>
+    </div>
+  );
+
   return (
     <article
       className="animate-rise flex gap-3 rounded-2xl border bg-card p-3 shadow-card"
@@ -77,60 +151,8 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
         </div>
 
         <div className="mt-1 space-y-1.5">
-          {variants.map((v) => {
-            const status = statusStyle[stockStatus(v.stock)];
-            return (
-              <div key={v.key} className="flex items-center justify-between gap-2">
-                <Link
-                  to="/products/$id"
-                  params={{ id: product.id }}
-                  className="min-w-0 leading-tight"
-                >
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <span
-                      className={cn("size-2 rounded-full min-[400px]:hidden", status.cls)}
-                      aria-label={status.label}
-                    />
-                    {v.label}
-                  </span>
-                  <span className="font-display text-lg text-primary">{formatTaka(v.price)}</span>
-                </Link>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "hidden rounded-full px-2 py-0.5 text-[11px] font-semibold min-[400px]:inline",
-                      status.cls,
-                    )}
-                  >
-                    {status.label}
-                  </span>
-                  <Button
-                    variant="stepper"
-                    size="icon"
-                    className="size-8"
-                    disabled={busy || v.stock <= 0}
-                    onClick={() => onStep(v, -1)}
-                    aria-label={`${v.label} স্টক কমান`}
-                  >
-                    <Minus />
-                  </Button>
-                  <span className="min-w-8 text-center text-lg font-bold tabular-nums">
-                    {formatNumber(v.stock)}
-                  </span>
-                  <Button
-                    variant="stepper"
-                    size="icon"
-                    className="size-8"
-                    disabled={busy}
-                    onClick={() => onStep(v, 1)}
-                    aria-label={`${v.label} স্টক বাড়ান`}
-                  >
-                    <Plus />
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
+          {kolVariant ? renderActiveVariant(kolVariant) : renderMissingVariant("কোল সহ")}
+          {noKolVariant ? renderActiveVariant(noKolVariant) : renderMissingVariant("কোল ছাড়া")}
         </div>
       </div>
     </article>
