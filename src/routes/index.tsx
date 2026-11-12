@@ -52,7 +52,6 @@ import {
   uniquePrices,
   PAGE_SIZE,
   type StockFilter,
-  type VariantFilter,
   type Variant,
 } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
@@ -60,7 +59,6 @@ import { cn } from "@/lib/utils";
 const searchSchema = z.object({
   q: fallback(z.string(), "").default(""),
   stock: fallback(z.string(), "all").default("all"),
-  variant: fallback(z.string(), "all").default("all"),
   price: fallback(z.number(), 0).default(0),
   page: fallback(z.number(), 1).default(1),
 });
@@ -92,12 +90,6 @@ const filters: { id: StockFilter; label: string }[] = [
   { id: "out", label: "স্টক শেষ" },
 ];
 
-const variantFilters: { id: VariantFilter; label: string }[] = [
-  { id: "all", label: "সব ধরন" },
-  { id: "kol", label: "কোল সহ" },
-  { id: "no_kol", label: "কোল ছাড়া" },
-];
-
 function Index() {
   const qc = useQueryClient();
   const {
@@ -117,14 +109,10 @@ function Index() {
   const filter: StockFilter = filters.some((f) => f.id === search.stock)
     ? (search.stock as StockFilter)
     : "all";
-  const variantFilter: VariantFilter = variantFilters.some((f) => f.id === search.variant)
-    ? (search.variant as VariantFilter)
-    : "all";
   const priceFilter = search.price > 0 ? search.price : null;
   type Patch = {
     q?: string;
     stock?: string;
-    variant?: string;
     price?: number;
     page?: number;
   };
@@ -216,17 +204,10 @@ function Index() {
 
   const prices = useMemo(() => uniquePrices(products), [products]);
 
-  const isFiltered =
-    query.trim() !== "" || filter !== "all" || variantFilter !== "all" || priceFilter !== null;
+  const isFiltered = query.trim() !== "" || filter !== "all" || priceFilter !== null;
   const filtered = useMemo(
-    () =>
-      filterProducts(products, {
-        q: query,
-        stock: filter,
-        variant: variantFilter,
-        price: priceFilter,
-      }),
-    [products, query, filter, variantFilter, priceFilter],
+    () => filterProducts(products, { q: query, stock: filter, price: priceFilter }),
+    [products, query, filter, priceFilter],
   );
   const filteredSummary = useMemo(
     () => ({
@@ -449,40 +430,21 @@ function Index() {
             className="h-11 rounded-xl bg-card pl-9 text-base"
           />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1.5">
-            {filters.map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setSearch({ stock: f.id })}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-xs sm:text-sm font-medium transition-colors",
-                  filter === f.id
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-input bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <div className="h-4 w-px bg-border" />
-          <div className="flex gap-1.5">
-            {variantFilters.map((vf) => (
-              <button
-                key={vf.id}
-                onClick={() => setSearch({ variant: vf.id })}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-xs sm:text-sm font-medium transition-colors",
-                  variantFilter === vf.id
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-input bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {vf.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex gap-2">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setSearch({ stock: f.id })}
+              className={cn(
+                "rounded-full border px-3.5 py-1 text-sm font-medium transition-colors",
+                filter === f.id
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-input bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
         {prices.length > 1 && (
           <div
