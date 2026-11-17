@@ -91,7 +91,8 @@ export function HistoryDialog({ open, onOpenChange }: Props) {
     queryKey: activityLogsQueryKey,
     queryFn: fetchActivityLogs,
     enabled: open,
-    staleTime: 5000,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
 
   const remaining = useMemo(() => getResetRemaining(logs), [logs]);

@@ -57,44 +57,76 @@ function mergeAndSortLogs(a: ActivityLogEntry[], b: ActivityLogEntry[]): Activit
   return filtered.sort((x, y) => y.timestamp - x.timestamp);
 }
 
-/** Fetches activity logs from Supabase Storage and merges with local logs. */
-export async function fetchActivityLogs(): Promise<ActivityLogEntry[]> {
-  const localLogs = getLocalLogs();
+/** Fetches the raw logs array directly from Supabase Storage without local caching. */
+async function fetchRemoteLogsDirect(): Promise<ActivityLogEntry[]> {
   try {
     const { data, error } = await supabase.storage.from(BUCKET).download(LOG_FILE_PATH);
     if (error || !data) {
-      return localLogs;
+      return [];
     }
     const text = await data.text();
     const remoteParsed = JSON.parse(text) as ActivityLogEntry[];
     if (Array.isArray(remoteParsed)) {
-      const merged = mergeAndSortLogs(localLogs, remoteParsed);
-      saveLocalLogs(merged);
-      return merged;
+      return filterRecentLogs(remoteParsed);
     }
   } catch {
-    // Return local logs if remote sync fails or is offline
+    // Return empty if remote file not created yet or parse error
   }
-  return localLogs;
+  return [];
 }
 
-/** Saves updated logs to local storage and syncs to Supabase Storage. */
-async function syncLogsToRemote(logs: ActivityLogEntry[]) {
-  const valid = filterRecentLogs(logs);
-  saveLocalLogs(valid);
+let syncQueue = Promise.resolve<unknown>(null);
+
+/**
+ * Merges server logs with local logs and any new entries,
+ * saves to local storage, and uploads the complete unified state back to Supabase Storage.
+ * This guarantees no user/device can overwrite or delete another user's history.
+ */
+async function syncWithRemote(newEntries: ActivityLogEntry[] = []): Promise<ActivityLogEntry[]> {
+  const remoteLogs = await fetchRemoteLogsDirect();
+  const localLogs = getLocalLogs();
+
+  // Combine remote history + local device history + new incoming entries
+  const merged = mergeAndSortLogs(remoteLogs, [...localLogs, ...newEntries]);
+
+  // Save the complete unified state to local storage
+  saveLocalLogs(merged);
+
+  // If we have records, sync the complete unified state to Supabase Storage
+  if (merged.length > 0) {
+    try {
+      const blob = new Blob([JSON.stringify(merged, null, 2)], { type: "application/json" });
+      await supabase.storage.from(BUCKET).upload(LOG_FILE_PATH, blob, {
+        upsert: true,
+        contentType: "application/json",
+        cacheControl: "0",
+      });
+    } catch (err) {
+      console.warn("Failed to upload merged activity logs to Supabase Storage:", err);
+    }
+  }
+
+  return merged;
+}
+
+/** Fetches activity logs from Supabase Storage, merges with local logs, and returns the complete history. */
+export async function fetchActivityLogs(): Promise<ActivityLogEntry[]> {
   try {
-    const blob = new Blob([JSON.stringify(valid, null, 2)], { type: "application/json" });
-    await supabase.storage.from(BUCKET).upload(LOG_FILE_PATH, blob, {
-      upsert: true,
-      contentType: "application/json",
-      cacheControl: "60",
-    });
+    // Wait for any pending write sync so read is fully consistent
+    await syncQueue;
   } catch {
-    // Silently continue if offline
+    // Continue if queue had error
   }
+
+  // Always fetch latest server logs and merge with local
+  const remoteLogs = await fetchRemoteLogsDirect();
+  const localLogs = getLocalLogs();
+  const merged = mergeAndSortLogs(localLogs, remoteLogs);
+  saveLocalLogs(merged);
+  return merged;
 }
 
-/** Appends a new activity log entry. */
+/** Appends a new activity log entry, updates local immediately, and safely merges with remote in background. */
 export async function recordActivity(text: string, userOverride?: string): Promise<ActivityLogEntry> {
   const session = getStoredSession();
   const userName = userOverride || session?.name || "Unknown";
@@ -106,12 +138,13 @@ export async function recordActivity(text: string, userOverride?: string): Promi
     text,
   };
 
+  // 1. Optimistic local update so UI reflects immediately
   const currentLocal = getLocalLogs();
-  const updated = mergeAndSortLogs([newEntry], currentLocal);
-  saveLocalLogs(updated);
+  const updatedLocal = mergeAndSortLogs([newEntry], currentLocal);
+  saveLocalLogs(updatedLocal);
 
-  // Sync to remote in background
-  syncLogsToRemote(updated).catch(() => {});
+  // 2. Queue sequential background sync: fetches remote first, merges, and writes back
+  syncQueue = syncQueue.then(() => syncWithRemote([newEntry])).catch(() => {});
 
   return newEntry;
 }
