@@ -14,6 +14,8 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { removeProductImage, uploadProductImage, type Product } from "@/lib/products";
+import { useAuthSession } from "@/lib/auth-session";
+import { recordActivity } from "@/lib/activity-log";
 
 type Props = {
   open: boolean;
@@ -23,6 +25,7 @@ type Props = {
 };
 
 export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
+  const { userName } = useAuthSession();
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("");
@@ -138,6 +141,13 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       if (error) throw error;
 
       if (oldPath && oldPath !== imagePath) await removeProductImage(oldPath);
+
+      if (product) {
+        await recordActivity(`${userName} edited ${trimmed}`);
+      } else {
+        await recordActivity(`${userName} added a product: ${trimmed}`);
+      }
+
       toast.success(product ? "আপডেট হয়েছে" : "বেডশিট যোগ হয়েছে");
       onSaved();
       onOpenChange(false);

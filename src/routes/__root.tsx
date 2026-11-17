@@ -22,6 +22,7 @@ if (typeof window !== "undefined" && "serviceWorker" in navigator) {
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { PwaInstallBanner } from "@/components/PwaInstallBanner";
+import { NameEntryModal } from "@/components/auth/NameEntryModal";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -148,6 +149,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <PwaInstallBanner />
+      <NameEntryModal />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster position="top-center" richColors />

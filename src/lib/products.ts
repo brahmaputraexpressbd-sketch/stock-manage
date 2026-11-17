@@ -149,6 +149,17 @@ export async function fetchProduct(id: string): Promise<Product | null> {
   return { ...data, imageSrc, thumbSrc: imageSrc };
 }
 
+export function safeUUID(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 /** Resizes the photo (and creates a lightweight thumbnail) in the browser, then uploads both. */
 export async function uploadProductImage(original: File): Promise<string> {
   const [file, thumbFile] = await Promise.all([
@@ -156,7 +167,7 @@ export async function uploadProductImage(original: File): Promise<string> {
     resizeImage(original, THUMB_IMAGE_SIDE, 0.78),
   ]);
   const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-  const path = `${crypto.randomUUID()}.${ext}`;
+  const path = `${safeUUID()}.${ext}`;
   const tPath = thumbPath(path);
 
   const [fullUpload] = await Promise.all([

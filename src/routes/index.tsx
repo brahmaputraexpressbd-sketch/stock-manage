@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,6 +56,10 @@ import {
   type Variant,
 } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
+import { useAuthSession } from "@/lib/auth-session";
+import { recordActivity } from "@/lib/activity-log";
+import { UserBar } from "@/components/auth/UserBar";
+import { useDebouncedStock } from "@/hooks/use-debounced-stock";
 
 const searchSchema = z.object({
   q: fallback(z.string(), "").default(""),
@@ -91,6 +96,8 @@ const filters: { id: StockFilter; label: string }[] = [
 ];
 
 function Index() {
+  const { isAdmin, userName } = useAuthSession();
+  const { stepStock } = useDebouncedStock();
   const qc = useQueryClient();
   const {
     data: products = [],
@@ -135,35 +142,12 @@ function Index() {
     qc.invalidateQueries({ queryKey: storageQueryKey });
   };
 
-  const stepMutation = useMutation({
-    mutationFn: async ({ p, v, delta }: { p: Product; v: Variant; delta: number }) => {
-      const next = Math.max(0, v.stock + delta);
-      const update = v.stockField === "stock" ? { stock: next } : { stock_no_kol: next };
-      const { error } = await supabase.from("products").update(update).eq("id", p.id);
-      if (error) throw error;
-      return next;
-    },
-    onMutate: ({ p, v, delta }) => {
-      setBusyId(p.id);
-      qc.setQueryData<Product[]>(productsQueryKey, (old) =>
-        old?.map((x) =>
-          x.id === p.id ? { ...x, [v.stockField]: Math.max(0, x[v.stockField] + delta) } : x,
-        ),
-      );
-    },
-    onSuccess: (_d, { p }) => qc.invalidateQueries({ queryKey: productQueryKey(p.id) }),
-    onError: () => {
-      toast.error("স্টক আপডেট হয়নি");
-      invalidate();
-    },
-    onSettled: () => setBusyId(null),
-  });
-
   const deleteMutation = useMutation({
     mutationFn: async (p: Product) => {
       const { error } = await supabase.from("products").delete().eq("id", p.id);
       if (error) throw error;
       await removeProductImage(p.image_url);
+      await recordActivity(`${userName} deleted product: ${p.name}`);
     },
     onSuccess: () => {
       toast.success("মুছে ফেলা হয়েছে");
@@ -231,7 +215,8 @@ function Index() {
 
   return (
     <div className="mx-auto min-h-screen max-w-2xl pb-28">
-      <header className="bg-hero px-5 pb-16 pt-8 text-primary-foreground sm:rounded-b-3xl">
+      <header className="bg-hero px-5 pb-16 pt-6 text-primary-foreground sm:rounded-b-3xl space-y-3">
+        <UserBar />
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm opacity-80">বেডশিট কালেকশন</p>
           {pwa.canInstall && pwa.dismissed && (
@@ -251,17 +236,21 @@ function Index() {
       </header>
 
       <section className="-mt-11 grid grid-cols-3 gap-2 px-4">
-        <Stat label="বেডশিট" value={formatNumber(stats.count)} />
-        <Stat label="মোট স্টক" value={formatNumber(stats.totalStock)} />
-        <Stat label="কম/শেষ" value={formatNumber(stats.low)} highlight={stats.low > 0} />
+        <Stat label="বেডশিট" value={formatNumber(stats.count)} loading={isLoading} />
+        <Stat label="মোট স্টক" value={formatNumber(stats.totalStock)} loading={isLoading} />
+        <Stat label="কম/শেষ" value={formatNumber(stats.low)} highlight={stats.low > 0} loading={isLoading} />
       </section>
       <div className="mt-2.5 space-y-2 px-4">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-sm text-muted-foreground">
-          <p>
-            স্টকের মোট দাম:{" "}
-            <span className="font-semibold text-foreground">{formatTaka(stats.totalValue)}</span>
-          </p>
-          {stats.count > 0 && (
+          {isLoading ? (
+            <Skeleton className="h-4 w-36 rounded" />
+          ) : (
+            <p>
+              স্টকের মোট দাম:{" "}
+              <span className="font-semibold text-foreground">{formatTaka(stats.totalValue)}</span>
+            </p>
+          )}
+          {stats.count > 0 && !isLoading && (
             <p>
               গড় দাম:{" "}
               <span className="font-semibold text-foreground">{formatTaka(stats.avgPrice)}</span>
@@ -485,8 +474,10 @@ function Index() {
 
       <main className="space-y-3 px-4">
         {isLoading ? (
-          <div className="flex justify-center py-16 text-muted-foreground">
-            <Loader2 className="size-6 animate-spin" />
+          <div className="space-y-3" role="status" aria-label="লোড হচ্ছে">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <ProductCardSkeleton key={i} />
+            ))}
           </div>
         ) : isError ? (
           <div className="py-16 text-center">
@@ -501,7 +492,7 @@ function Index() {
             <p className="mt-3 font-medium text-foreground">
               {products.length === 0 ? "এখনো কোনো বেডশিট যোগ করা হয়নি" : "কিছু পাওয়া যায়নি"}
             </p>
-            {products.length === 0 && (
+            {products.length === 0 && isAdmin && (
               <Button className="mt-4" onClick={openNew}>
                 <Plus /> প্রথম বেডশিট যোগ করুন
               </Button>
@@ -514,12 +505,20 @@ function Index() {
               product={p}
               index={i}
               busy={busyId === p.id}
+              isAdmin={isAdmin}
               onEdit={() => {
+                if (!isAdmin) return;
                 setEditing(p);
                 setDialogOpen(true);
               }}
-              onDelete={() => setDeleting(p)}
-              onStep={(v, delta) => stepMutation.mutate({ p, v, delta })}
+              onDelete={() => {
+                if (!isAdmin) return;
+                setDeleting(p);
+              }}
+              onStep={(v, delta) => {
+                if (!isAdmin) return;
+                stepStock(p, v, delta);
+              }}
             />
           ))
         )}
@@ -579,11 +578,13 @@ function Index() {
         </nav>
       )}
 
-      <div className="fixed inset-x-0 bottom-5 z-20 flex justify-center">
-        <Button variant="fab" size="fab" onClick={openNew}>
-          <Plus className="!size-5" /> নতুন বেডশিট
-        </Button>
-      </div>
+      {isAdmin && (
+        <div className="fixed inset-x-0 bottom-5 z-20 flex justify-center">
+          <Button variant="fab" size="fab" onClick={openNew}>
+            <Plus className="!size-5" /> নতুন বেডশিট
+          </Button>
+        </div>
+      )}
 
       <ProductDialog
         open={dialogOpen}
@@ -619,16 +620,72 @@ function Index() {
   );
 }
 
-function Stat({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
+function Stat({
+  label,
+  value,
+  highlight,
+  loading,
+}: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+  loading?: boolean;
+}) {
   return (
     <div className="rounded-2xl border bg-card p-3 text-center shadow-card">
-      <p
-        className={cn("font-display text-2xl", highlight ? "text-destructive" : "text-foreground")}
-      >
-        {value}
-      </p>
+      {loading ? (
+        <div className="flex h-8 items-center justify-center">
+          <Skeleton className="h-6 w-12 rounded-md" />
+        </div>
+      ) : (
+        <p
+          className={cn("font-display text-2xl", highlight ? "text-destructive" : "text-foreground")}
+        >
+          {value}
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">{label}</p>
     </div>
+  );
+}
+
+function ProductCardSkeleton() {
+  return (
+    <article className="flex gap-3 rounded-2xl border bg-card p-3 shadow-card animate-pulse">
+      <div className="aspect-square w-24 shrink-0 self-start overflow-hidden rounded-xl bg-muted sm:w-28">
+        <Skeleton className="size-full rounded-xl" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5 space-y-2">
+        <div className="space-y-1.5">
+          <Skeleton className="h-4.5 w-4/5 rounded-md" />
+          <Skeleton className="h-3.5 w-1/2 rounded-md" />
+        </div>
+        <div className="mt-2 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="space-y-1">
+              <Skeleton className="h-3 w-12 rounded" />
+              <Skeleton className="h-5 w-16 rounded" />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Skeleton className="size-8 rounded-lg" />
+              <Skeleton className="h-5 w-6 rounded" />
+              <Skeleton className="size-8 rounded-lg" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="space-y-1">
+              <Skeleton className="h-3 w-14 rounded" />
+              <Skeleton className="h-5 w-16 rounded" />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Skeleton className="size-8 rounded-lg" />
+              <Skeleton className="h-5 w-6 rounded" />
+              <Skeleton className="size-8 rounded-lg" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
   );
 }
 

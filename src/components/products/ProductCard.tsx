@@ -12,6 +12,7 @@ type Props = {
   onDelete: () => void;
   onStep: (variant: Variant, delta: number) => void;
   busy: boolean;
+  isAdmin?: boolean;
 };
 
 export const statusStyle = {
@@ -20,7 +21,15 @@ export const statusStyle = {
   ok: { label: "আছে", cls: "bg-success text-success-foreground" },
 } as const;
 
-export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: Props) {
+export function ProductCard({
+  product,
+  index,
+  onEdit,
+  onDelete,
+  onStep,
+  busy,
+  isAdmin = false,
+}: Props) {
   const variants = variantsOf(product);
   const kolVariant = variants.find((v) => v.key === "kol");
   const noKolVariant = variants.find((v) => v.key === "no_kol");
@@ -54,7 +63,7 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
             variant="stepper"
             size="icon"
             className="size-8"
-            disabled={busy || isOutOfStock}
+            disabled={!isAdmin || busy || isOutOfStock}
             onClick={() => onStep(v, -1)}
             aria-label={`${v.label} স্টক কমান`}
           >
@@ -71,7 +80,7 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
             variant="stepper"
             size="icon"
             className="size-8"
-            disabled={busy}
+            disabled={!isAdmin || busy}
             onClick={() => onStep(v, 1)}
             aria-label={`${v.label} স্টক বাড়ান`}
           >
@@ -134,20 +143,37 @@ export function ProductCard({ product, index, onEdit, onDelete, onStep, busy }: 
               <p className="line-clamp-1 text-xs text-muted-foreground">নোট: {product.note}</p>
             )}
           </Link>
-          <div className="-mr-1 -mt-1 flex shrink-0">
-            <Button variant="ghost" size="icon" onClick={onEdit} aria-label="এডিট">
-              <Pencil />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onDelete}
-              aria-label="মুছুন"
-              className="text-destructive hover:text-destructive"
-            >
-              <Trash2 />
-            </Button>
-          </div>
+          {isAdmin ? (
+            <div className="-mr-1 -mt-1 flex shrink-0">
+              <Button variant="ghost" size="icon" onClick={onEdit} aria-label="এডিট">
+                <Pencil />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onDelete}
+                aria-label="মুছুন"
+                className="text-destructive hover:text-destructive"
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          ) : (
+            <div className="-mr-1 -mt-1 flex shrink-0 opacity-40">
+              <Button variant="ghost" size="icon" disabled aria-label="এডিট (লক)">
+                <Pencil />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                disabled
+                aria-label="মুছুন (লক)"
+                className="text-muted-foreground"
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          )}
         </div>
 
         <div className="mt-1 space-y-1.5">

@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2, Minus, Package, Pencil, Plus, Save, Trash2 } from "
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +32,10 @@ import {
 } from "@/lib/products";
 import { variantsOf, type Variant } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
+import { useAuthSession } from "@/lib/auth-session";
+import { recordActivity } from "@/lib/activity-log";
+import { UserBar } from "@/components/auth/UserBar";
+import { useDebouncedStock } from "@/hooks/use-debounced-stock";
 
 export const Route = createFileRoute("/products/$id")({
   head: () => ({
@@ -50,6 +55,8 @@ const NOTE_MAX = 2000;
 
 function ProductDetail() {
   const { id } = Route.useParams();
+  const { isAdmin, userName } = useAuthSession();
+  const { stepStock } = useDebouncedStock();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const {
@@ -83,6 +90,7 @@ function ProductDetail() {
         .update({ note: trimmed ? trimmed.slice(0, NOTE_MAX) : null })
         .eq("id", id);
       if (error) throw error;
+      await recordActivity(`${userName} updated note for ${product?.name ?? "প্রোডাক্ট"}`);
     },
     onSuccess: () => {
       toast.success("নোট সেভ হয়েছে");
@@ -91,29 +99,12 @@ function ProductDetail() {
     onError: () => toast.error("নোট সেভ হয়নি"),
   });
 
-  const stepMutation = useMutation({
-    mutationFn: async ({ v, next }: { v: Variant; next: number }) => {
-      const update = v.stockField === "stock" ? { stock: next } : { stock_no_kol: next };
-      const { error } = await supabase.from("products").update(update).eq("id", id);
-      if (error) throw error;
-    },
-    onMutate: ({ v, next }) => {
-      qc.setQueryData<Product | null>(productQueryKey(id), (old) =>
-        old ? { ...old, [v.stockField]: next } : old,
-      );
-    },
-    onError: () => {
-      toast.error("স্টক আপডেট হয়নি");
-      refresh();
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: productsQueryKey, exact: true }),
-  });
-
   const deleteMutation = useMutation({
     mutationFn: async (p: Product) => {
       const { error } = await supabase.from("products").delete().eq("id", p.id);
       if (error) throw error;
       await removeProductImage(p.image_url);
+      await recordActivity(`${userName} deleted product: ${p.name}`);
     },
     onSuccess: () => {
       toast.success("মুছে ফেলা হয়েছে");
@@ -132,8 +123,69 @@ function ProductDetail() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-muted-foreground">
-        <Loader2 className="size-6 animate-spin" />
+      <div className="mx-auto min-h-screen max-w-2xl pb-10 animate-pulse">
+        <div className="bg-hero px-4 py-2.5 text-primary-foreground sm:rounded-b-2xl mb-2">
+          <UserBar />
+        </div>
+
+        <div className="relative bg-muted">
+          <Skeleton className="aspect-square w-full rounded-none sm:aspect-[4/3]" />
+          <div className="absolute inset-x-0 top-0 flex justify-between p-4">
+            <Skeleton className="h-9 w-24 rounded-full" />
+            <div className="flex gap-2">
+              <Skeleton className="size-9 rounded-full" />
+              <Skeleton className="size-9 rounded-full" />
+            </div>
+          </div>
+        </div>
+
+        <div className="-mt-6 space-y-4 rounded-t-3xl bg-background px-5 pt-6">
+          <div className="space-y-2">
+            <Skeleton className="h-8 w-3/4 rounded-lg" />
+            <Skeleton className="h-4 w-1/3 rounded-md" />
+          </div>
+
+          <div className="space-y-3 pt-2">
+            <div className="rounded-2xl border bg-card p-4 shadow-card space-y-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <Skeleton className="h-5 w-20 rounded" />
+                <Skeleton className="h-7 w-24 rounded" />
+              </div>
+              <div className="mt-2 flex items-center justify-between">
+                <div className="space-y-1">
+                  <Skeleton className="h-3.5 w-16 rounded" />
+                  <Skeleton className="h-8 w-20 rounded" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Skeleton className="size-11 rounded-xl" />
+                  <Skeleton className="size-11 rounded-xl" />
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border bg-card p-4 shadow-card space-y-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <Skeleton className="h-5 w-20 rounded" />
+                <Skeleton className="h-7 w-24 rounded" />
+              </div>
+              <div className="mt-2 flex items-center justify-between">
+                <div className="space-y-1">
+                  <Skeleton className="h-3.5 w-16 rounded" />
+                  <Skeleton className="h-8 w-20 rounded" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Skeleton className="size-11 rounded-xl" />
+                  <Skeleton className="size-11 rounded-xl" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card p-4 shadow-card space-y-3">
+            <Skeleton className="h-5 w-20 rounded" />
+            <Skeleton className="h-32 w-full rounded-xl" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -188,8 +240,11 @@ function ProductDetail() {
               variant="stepper"
               size="icon"
               className="size-11"
-              disabled={isOutOfStock}
-              onClick={() => stepMutation.mutate({ v, next: Math.max(0, v.stock - 1) })}
+              disabled={!isAdmin || isOutOfStock}
+              onClick={() => {
+                if (!isAdmin || !product) return;
+                stepStock(product, v, -1);
+              }}
               aria-label={`${v.label} স্টক কমান`}
             >
               <Minus />
@@ -198,7 +253,11 @@ function ProductDetail() {
               variant="stepper"
               size="icon"
               className="size-11"
-              onClick={() => stepMutation.mutate({ v, next: v.stock + 1 })}
+              disabled={!isAdmin}
+              onClick={() => {
+                if (!isAdmin || !product) return;
+                stepStock(product, v, 1);
+              }}
               aria-label={`${v.label} স্টক বাড়ান`}
             >
               <Plus />
@@ -226,6 +285,10 @@ function ProductDetail() {
 
   return (
     <div className="mx-auto min-h-screen max-w-2xl pb-10">
+      <div className="bg-hero px-4 py-2.5 text-primary-foreground sm:rounded-b-2xl mb-2">
+        <UserBar />
+      </div>
+
       <div className="relative bg-muted">
         {product.imageSrc ? (
           <img
@@ -250,7 +313,11 @@ function ProductDetail() {
               variant="secondary"
               size="icon"
               className="rounded-full shadow-card"
-              onClick={() => setEditOpen(true)}
+              disabled={!isAdmin}
+              onClick={() => {
+                if (!isAdmin) return;
+                setEditOpen(true);
+              }}
               aria-label="এডিট"
             >
               <Pencil />
@@ -258,8 +325,12 @@ function ProductDetail() {
             <Button
               variant="secondary"
               size="icon"
+              disabled={!isAdmin}
               className="rounded-full text-destructive shadow-card"
-              onClick={() => setConfirmDelete(true)}
+              onClick={() => {
+                if (!isAdmin) return;
+                setConfirmDelete(true);
+              }}
               aria-label="মুছুন"
             >
               <Trash2 />
@@ -293,8 +364,12 @@ function ProductDetail() {
           <Textarea
             id="note"
             value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
-            placeholder="এখানে নোট লিখুন…"
+            readOnly={!isAdmin}
+            onChange={(e) => {
+              if (!isAdmin) return;
+              setNote(e.target.value.slice(0, NOTE_MAX));
+            }}
+            placeholder={isAdmin ? "এখানে নোট লিখুন…" : "নোট (শুধুমাত্র অ্যাডমিন এডিট করতে পারবেন)"}
             className="mt-3 min-h-36 bg-background text-base"
           />
           <div className="mt-2 flex items-center justify-between">
@@ -303,7 +378,7 @@ function ProductDetail() {
             </span>
             <Button
               onClick={() => noteMutation.mutate(note)}
-              disabled={!noteChanged || noteMutation.isPending}
+              disabled={!isAdmin || !noteChanged || noteMutation.isPending}
             >
               {noteMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
               নোট সেভ করুন
