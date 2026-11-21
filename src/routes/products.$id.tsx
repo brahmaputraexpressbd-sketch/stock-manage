@@ -1,422 +1,236 @@
-import { useEffect, useState } from "react";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Loader2, Minus, Package, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Heart,
+  Package,
+  Pencil,
+  Plus,
+  Minus,
+  ShoppingBag,
+  Check,
+  ShieldCheck,
+  Calendar,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { OrderEntryDialog } from "@/components/orders/OrderEntryDialog";
 import { ProductDialog } from "@/components/products/ProductDialog";
-import { statusStyle } from "@/components/products/ProductCard";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  fetchProduct,
-  formatNumber,
-  formatTaka,
-  productQueryKey,
-  productsQueryKey,
-  removeProductImage,
-  stockStatus,
-  storageQueryKey,
-  type Product,
-} from "@/lib/products";
-import { variantsOf, type Variant } from "@/lib/catalog";
-import { cn } from "@/lib/utils";
+import { fetchProduct, formatNumber, formatTaka, productQueryKey, productsQueryKey } from "@/lib/products";
 import { useAuthSession } from "@/lib/auth-session";
-import { recordActivity } from "@/lib/activity-log";
-import { UserBar } from "@/components/auth/UserBar";
-import { useDebouncedStock } from "@/hooks/use-debounced-stock";
 
 export const Route = createFileRoute("/products/$id")({
   head: () => ({
     meta: [
-      { title: "পণ্যের বিস্তারিত — ব্রহ্মপুত্র Express" },
-      { name: "description", content: "পণ্যের ছবি, দাম, স্টক আর নোট দেখুন।" },
-      { property: "og:title", content: "পণ্যের বিস্তারিত — ব্রহ্মপুত্র Express" },
-      { property: "og:description", content: "পণ্যের ছবি, দাম, স্টক আর নোট দেখুন।" },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { title: "পণ্যের বিবরণ — ব্রহ্মপুত্র Express" },
+      { name: "description", content: "পণ্যের বিস্তারিত তথ্য, সাইজ ও স্টক বিবরণ।" },
     ],
   }),
-  component: ProductDetail,
+  component: ProductDetailView,
 });
 
-const NOTE_MAX = 2000;
-
-function ProductDetail() {
+function ProductDetailView() {
   const { id } = Route.useParams();
-  const { isAdmin, userName } = useAuthSession();
-  const { stepStock } = useDebouncedStock();
+  const { isAdmin } = useAuthSession();
   const qc = useQueryClient();
-  const navigate = useNavigate();
-  const {
-    data: product,
-    isLoading,
-    isError,
-    refetch,
-  } = useQuery({
+
+  const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
+  const [orderDialogOpen, setOrderDialogOpen] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+
+  const { data: product, isLoading, isError, refetch } = useQuery({
     queryKey: productQueryKey(id),
-    queryFn: () => fetchProduct(id),
-  });
-
-  const [note, setNote] = useState("");
-  const [editOpen, setEditOpen] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
-  useEffect(() => {
-    if (product) setNote(product.note ?? "");
-  }, [product?.id, product?.note]);
-
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: productsQueryKey });
-    qc.invalidateQueries({ queryKey: storageQueryKey });
-  };
-
-  const noteMutation = useMutation({
-    mutationFn: async (value: string) => {
-      const trimmed = value.trim();
-      const { error } = await supabase
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
         .from("products")
-        .update({ note: trimmed ? trimmed.slice(0, NOTE_MAX) : null })
-        .eq("id", id);
-      if (error) throw error;
-      await recordActivity(`${userName} updated note for ${product?.name ?? "প্রোডাক্ট"}`);
+        .select(`
+          *,
+          category:category_id(*),
+          variants:product_variants(*)
+        `)
+        .eq("id", id)
+        .maybeSingle();
+      if (error) return fetchProduct(id);
+      return data;
     },
-    onSuccess: () => {
-      toast.success("নোট সেভ হয়েছে");
-      refresh();
-    },
-    onError: () => toast.error("নোট সেভ হয়নি"),
   });
-
-  const deleteMutation = useMutation({
-    mutationFn: async (p: Product) => {
-      const { error } = await supabase.from("products").delete().eq("id", p.id);
-      if (error) throw error;
-      await removeProductImage(p.image_url);
-      await recordActivity(`${userName} deleted product: ${p.name}`);
-    },
-    onSuccess: () => {
-      toast.success("মুছে ফেলা হয়েছে");
-      qc.invalidateQueries({ queryKey: productsQueryKey, exact: true });
-      qc.invalidateQueries({ queryKey: storageQueryKey });
-      navigate({ to: "/" });
-    },
-    onError: () => toast.error("মোছা যায়নি"),
-  });
-
-  const back = (
-    <Link to="/" className="inline-flex items-center gap-1.5 text-sm font-medium">
-      <ArrowLeft className="size-4" /> সব পণ্য
-    </Link>
-  );
 
   if (isLoading) {
     return (
-      <div className="mx-auto min-h-screen max-w-2xl pb-10 animate-pulse">
-        <div className="bg-hero px-4 py-2.5 text-primary-foreground sm:rounded-b-2xl mb-2">
-          <UserBar />
-        </div>
-
-        <div className="relative bg-muted">
-          <Skeleton className="aspect-square w-full rounded-none sm:aspect-[4/3]" />
-          <div className="absolute inset-x-0 top-0 flex justify-between p-4">
-            <Skeleton className="h-9 w-24 rounded-full" />
-            <div className="flex gap-2">
-              <Skeleton className="size-9 rounded-full" />
-              <Skeleton className="size-9 rounded-full" />
-            </div>
-          </div>
-        </div>
-
-        <div className="-mt-6 space-y-4 rounded-t-3xl bg-background px-5 pt-6">
-          <div className="space-y-2">
-            <Skeleton className="h-8 w-3/4 rounded-lg" />
-            <Skeleton className="h-4 w-1/3 rounded-md" />
-          </div>
-
-          <div className="space-y-3 pt-2">
-            <div className="rounded-2xl border bg-card p-4 shadow-card space-y-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <Skeleton className="h-5 w-20 rounded" />
-                <Skeleton className="h-7 w-24 rounded" />
-              </div>
-              <div className="mt-2 flex items-center justify-between">
-                <div className="space-y-1">
-                  <Skeleton className="h-3.5 w-16 rounded" />
-                  <Skeleton className="h-8 w-20 rounded" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Skeleton className="size-11 rounded-xl" />
-                  <Skeleton className="size-11 rounded-xl" />
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border bg-card p-4 shadow-card space-y-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <Skeleton className="h-5 w-20 rounded" />
-                <Skeleton className="h-7 w-24 rounded" />
-              </div>
-              <div className="mt-2 flex items-center justify-between">
-                <div className="space-y-1">
-                  <Skeleton className="h-3.5 w-16 rounded" />
-                  <Skeleton className="h-8 w-20 rounded" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <Skeleton className="size-11 rounded-xl" />
-                  <Skeleton className="size-11 rounded-xl" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border bg-card p-4 shadow-card space-y-3">
-            <Skeleton className="h-5 w-20 rounded" />
-            <Skeleton className="h-32 w-full rounded-xl" />
-          </div>
-        </div>
+      <div className="mx-auto min-h-screen max-w-md bg-white p-4 space-y-4">
+        <Skeleton className="h-10 w-24 rounded-full" />
+        <Skeleton className="aspect-square w-full rounded-3xl" />
+        <Skeleton className="h-8 w-3/4" />
+        <Skeleton className="h-20 w-full rounded-2xl" />
       </div>
     );
   }
 
   if (isError || !product) {
     return (
-      <div className="mx-auto max-w-2xl px-5 py-10">
-        {back}
-        <p className="mt-10 text-center text-muted-foreground">
-          {isError ? "লোড করা যায়নি।" : "এই পণ্যটি পাওয়া যায়নি।"}
-        </p>
-        {isError && (
-          <div className="mt-3 text-center">
-            <Button variant="outline" onClick={() => refetch()}>
-              আবার চেষ্টা করুন
-            </Button>
-          </div>
-        )}
+      <div className="mx-auto min-h-screen max-w-md p-6 text-center space-y-4">
+        <p className="text-muted-foreground">পণ্যটি পাওয়া যায়নি।</p>
+        <Button asChild variant="outline">
+          <Link to="/">হোমে ফিরে যান</Link>
+        </Button>
       </div>
     );
   }
 
-  const variants = variantsOf(product);
-  const kolVariant = variants.find((v) => v.key === "kol");
-  const noKolVariant = variants.find((v) => v.key === "no_kol");
-
-  const renderDetailActiveVariant = (v: Variant) => {
-    const isOutOfStock = v.stock <= 0;
-    const status = statusStyle[stockStatus(v.stock)];
-    return (
-      <div key={v.key} className="rounded-2xl border bg-card p-4 shadow-card">
-        <div className="flex items-baseline justify-between gap-2">
-          <p className="font-semibold">{v.label}</p>
-          <p className="font-display text-2xl text-primary">{formatTaka(v.price)}</p>
-        </div>
-        <div className="mt-2 flex items-center justify-between">
-          <div>
-            <p className="text-sm text-muted-foreground">স্টকে আছে</p>
-            <div className="flex items-center gap-2">
-              {isOutOfStock ? (
-                <span className="text-2xl font-bold text-destructive">নেই</span>
-              ) : (
-                <span className="text-3xl font-bold tabular-nums">{formatNumber(v.stock)}</span>
-              )}
-              <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", status.cls)}>
-                {status.label}
-              </span>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="stepper"
-              size="icon"
-              className="size-11"
-              disabled={!isAdmin || isOutOfStock}
-              onClick={() => {
-                if (!isAdmin || !product) return;
-                stepStock(product, v, -1);
-              }}
-              aria-label={`${v.label} স্টক কমান`}
-            >
-              <Minus />
-            </Button>
-            <Button
-              variant="stepper"
-              size="icon"
-              className="size-11"
-              disabled={!isAdmin}
-              onClick={() => {
-                if (!isAdmin || !product) return;
-                stepStock(product, v, 1);
-              }}
-              aria-label={`${v.label} স্টক বাড়ান`}
-            >
-              <Plus />
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
+  const variants = product.variants && product.variants.length > 0 ? product.variants : [];
+  const currentVariant = variants[selectedVariantIndex] || {
+    size_label: "স্ট্যান্ডার্ড",
+    price: product.price || 0,
+    stock: product.stock || 0,
   };
 
-  const renderDetailMissingVariant = (label: string) => (
-    <div key={label} className="rounded-2xl border border-dashed bg-muted/20 p-4 shadow-card">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="font-semibold text-muted-foreground">{label}</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">এই ডিজাইনে {label} অপশনটি নেই</p>
-        </div>
-        <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-          নেই
-        </span>
-      </div>
-    </div>
-  );
-  const noteChanged = note.trim() !== (product.note ?? "").trim();
+  const imageSrc = product.image_url
+    ? product.image_url.startsWith("http")
+      ? product.image_url
+      : `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/product-images/${product.image_url}`
+    : null;
 
   return (
-    <div className="mx-auto min-h-screen max-w-2xl pb-10">
-      <div className="bg-hero px-4 py-2.5 text-primary-foreground sm:rounded-b-2xl mb-2">
-        <UserBar />
+    <div className="mx-auto min-h-screen max-w-md bg-white pb-24 text-slate-800 shadow-2xl relative">
+      {/* Top Bar with back & heart */}
+      <div className="sticky top-0 z-20 flex items-center justify-between bg-white/90 backdrop-blur px-4 py-3 border-b">
+        <Link
+          to="/"
+          className="flex size-9 items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 transition"
+        >
+          <ArrowLeft className="size-5 text-slate-700" />
+        </Link>
+        <h2 className="font-display font-bold text-base text-slate-800">পণ্যের বিবরণ</h2>
+        <button
+          type="button"
+          className="flex size-9 items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
+        >
+          <Heart className="size-5" />
+        </button>
       </div>
 
-      <div className="relative bg-muted">
-        {product.imageSrc ? (
-          <img
-            src={product.imageSrc}
-            alt={product.name}
-            decoding="async"
-            className="aspect-square w-full object-cover sm:aspect-[4/3]"
-          />
+      {/* Main Image */}
+      <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+        {imageSrc ? (
+          <img src={imageSrc} alt={product.name} className="size-full object-cover" />
         ) : (
-          <div className="flex aspect-[4/3] w-full items-center justify-center text-muted-foreground">
-            <Package className="size-16" />
+          <div className="size-full flex items-center justify-center text-6xl">🌺</div>
+        )}
+      </div>
+
+      <div className="p-4 space-y-5">
+        {/* Title, Price & Stock badge */}
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="font-display text-xl font-bold text-slate-900 leading-snug">
+              {product.name}
+            </h1>
+            <p className="text-2xl font-bold text-[#0d4a2d] mt-1">
+              {formatTaka(Number(currentVariant.price || 0))}
+            </p>
+          </div>
+
+          <span className="shrink-0 bg-[#0d4a2d] text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-xs">
+            স্টক: {formatNumber(currentVariant.stock || 0)} পিস
+          </span>
+        </div>
+
+        {/* Description / বিবরণ */}
+        <div className="space-y-1">
+          <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wide">বিবরণ</h3>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {product.description || product.note || "প্রিমিয়াম কটন বেডশিট, নরম ও আরামদায়ক। দীর্ঘস্থায়ী এবং উন্নতমানের ফেব্রিক্স।"}
+          </p>
+        </div>
+
+        {/* সাইজসমূহ (Size Pills matching mockup: Queen, King, Double) */}
+        {variants.length > 0 && (
+          <div className="space-y-2">
+            <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wide">সাইজসমূহ:</h3>
+            <div className="flex flex-wrap gap-2">
+              {variants.map((v: any, idx: number) => {
+                const isSelected = selectedVariantIndex === idx;
+                return (
+                  <button
+                    key={v.id || idx}
+                    type="button"
+                    onClick={() => setSelectedVariantIndex(idx)}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                      isSelected
+                        ? "bg-[#0d4a2d] text-white shadow-md scale-102"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {v.size_label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
-        <div className="absolute inset-x-0 top-0 flex justify-between p-4">
-          <Button asChild variant="secondary" size="sm" className="rounded-full shadow-card">
-            <Link to="/">
-              <ArrowLeft /> ফিরে যান
-            </Link>
-          </Button>
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              size="icon"
-              className="rounded-full shadow-card"
-              disabled={!isAdmin}
-              onClick={() => {
-                if (!isAdmin) return;
-                setEditOpen(true);
-              }}
-              aria-label="এডিট"
-            >
-              <Pencil />
-            </Button>
-            <Button
-              variant="secondary"
-              size="icon"
-              disabled={!isAdmin}
-              className="rounded-full text-destructive shadow-card"
-              onClick={() => {
-                if (!isAdmin) return;
-                setConfirmDelete(true);
-              }}
-              aria-label="মুছুন"
-            >
-              <Trash2 />
-            </Button>
+
+        {/* স্টক ও মূল্য তথ্য বক্স (Table style as in mockup) */}
+        <div className="bg-[#f6f9f7] rounded-2xl p-3.5 border border-emerald-950/10 space-y-2.5">
+          <h3 className="text-xs font-bold text-slate-800">স্টক ও মূল্য তথ্য</h3>
+          <div className="divide-y divide-slate-200/60 text-xs">
+            {variants.length > 0 ? (
+              variants.map((v: any) => (
+                <div key={v.id} className="py-2 flex items-center justify-between">
+                  <span className="font-semibold text-slate-700">{v.size_label}</span>
+                  <span className="text-slate-500">{formatNumber(v.stock)} পিস</span>
+                  <span className="font-bold text-[#0d4a2d]">{formatTaka(v.price)}</span>
+                </div>
+              ))
+            ) : (
+              <div className="py-2 flex items-center justify-between">
+                <span className="font-semibold text-slate-700">স্ট্যান্ডার্ড</span>
+                <span className="text-slate-500">{formatNumber(product.stock)} পিস</span>
+                <span className="font-bold text-[#0d4a2d]">{formatTaka(product.price)}</span>
+              </div>
+            )}
           </div>
+        </div>
+
+        {/* Action Button: Stock update (Admin) or Order now */}
+        <div className="pt-2">
+          {isAdmin ? (
+            <Button
+              className="w-full h-12 bg-[#0d4a2d] hover:bg-[#135f3b] text-white text-sm font-bold rounded-xl shadow-md gap-2"
+              onClick={() => setEditDialogOpen(true)}
+            >
+              <Pencil className="size-4" />
+              স্টক ও পণ্য আপডেট করুন
+            </Button>
+          ) : (
+            <Button
+              className="w-full h-12 bg-[#0d4a2d] hover:bg-[#135f3b] text-white text-sm font-bold rounded-xl shadow-md gap-2"
+              onClick={() => setOrderDialogOpen(true)}
+            >
+              <ShoppingBag className="size-4" />
+              অর্ডার এন্ট্রি করুন
+            </Button>
+          )}
         </div>
       </div>
 
-      <div className="animate-rise -mt-6 space-y-4 rounded-t-3xl bg-background px-5 pt-6">
-        <h1 className="font-display text-3xl leading-tight">{product.name}</h1>
-
-        {kolVariant ? renderDetailActiveVariant(kolVariant) : renderDetailMissingVariant("কোল সহ")}
-        {noKolVariant
-          ? renderDetailActiveVariant(noKolVariant)
-          : renderDetailMissingVariant("কোল ছাড়া")}
-        {variants.length === 1 && (
-          <p className="-mt-2 text-xs text-muted-foreground">
-            {variants[0] && variants[0].key === "kol"
-              ? "কোল ছাড়া দাম যোগ করতে উপরে এডিট বোতাম চাপুন।"
-              : "কোল সহ দাম যোগ করতে উপরে এডিট বোতাম চাপুন।"}
-          </p>
-        )}
-
-        <div className="rounded-2xl border bg-card p-4 shadow-card">
-          <label htmlFor="note" className="font-semibold">
-            নোট
-          </label>
-          <p className="text-xs text-muted-foreground">
-            যা খুশি লিখে রাখুন — সাইজ, কাপড়, রং, কার কাছ থেকে আনা, ইত্যাদি।
-          </p>
-          <Textarea
-            id="note"
-            value={note}
-            readOnly={!isAdmin}
-            onChange={(e) => {
-              if (!isAdmin) return;
-              setNote(e.target.value.slice(0, NOTE_MAX));
-            }}
-            placeholder={isAdmin ? "এখানে নোট লিখুন…" : "নোট (শুধুমাত্র অ্যাডমিন এডিট করতে পারবেন)"}
-            className="mt-3 min-h-36 bg-background text-base"
-          />
-          <div className="mt-2 flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">
-              {formatNumber(note.length)}/{formatNumber(NOTE_MAX)}
-            </span>
-            <Button
-              onClick={() => noteMutation.mutate(note)}
-              disabled={!isAdmin || !noteChanged || noteMutation.isPending}
-            >
-              {noteMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
-              নোট সেভ করুন
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <ProductDialog
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        product={product}
-        onSaved={refresh}
+      <OrderEntryDialog
+        open={orderDialogOpen}
+        onOpenChange={setOrderDialogOpen}
+        preselectedProduct={product}
       />
 
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent className="rounded-2xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>মুছে ফেলবেন?</AlertDialogTitle>
-            <AlertDialogDescription>
-              “{product.name}” পুরোপুরি মুছে যাবে, ফেরত আনা যাবে না।
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>না</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={(e) => {
-                e.preventDefault();
-                deleteMutation.mutate(product);
-              }}
-            >
-              {deleteMutation.isPending && <Loader2 className="animate-spin" />}
-              হ্যাঁ, মুছুন
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ProductDialog
+        open={editDialogOpen}
+        onOpenChange={setEditDialogOpen}
+        product={product}
+        onSaved={refetch}
+      />
     </div>
   );
 }
+
+export default ProductDetailView;

@@ -223,7 +223,7 @@ export function EmployeeLoginGate() {
                     setPassword(e.target.value);
                     setAdminError("");
                   }}
-                  placeholder="পাসওয়ার্ড"
+                  placeholder="admin"
                   required
                   className="h-12 rounded-xl pr-11 text-base bg-background"
                 />

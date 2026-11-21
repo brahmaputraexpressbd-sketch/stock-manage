@@ -14,7 +14,7 @@ const STORAGE_KEY = "be_user_session";
 const SESSION_EVENT = "be_auth_changed";
 
 const ADMIN_EMAIL = "admin@gmail.com";
-const ADMIN_PASS = "#import#pyqt#";
+const ADMIN_PASS = "admin";
 
 // ── Storage helpers ─────────────────────────────────────────
 
