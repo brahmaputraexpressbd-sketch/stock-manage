@@ -22,7 +22,7 @@ if (typeof window !== "undefined" && "serviceWorker" in navigator) {
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { PwaInstallBanner } from "@/components/PwaInstallBanner";
-import { NameEntryModal } from "@/components/auth/NameEntryModal";
+import { EmployeeLoginGate } from "@/components/auth/EmployeeLoginGate";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -93,16 +93,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Worny's World" },
+      { title: "ব্রহ্মপুত্র Express" },
       {
         name: "description",
-        content: "Worny's World — বেডশিটের নাম, ছবি, দাম আর স্টক এক জায়গায়।",
+        content: "ব্রহ্মপুত্র Express — Style for Life, Comfort for Home.",
       },
       { name: "theme-color", content: "#2f5d4a" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: "Worny's World" },
+      { name: "apple-mobile-web-app-title", content: "ব্রহ্মপুত্র Express" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -149,7 +149,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <PwaInstallBanner />
-      <NameEntryModal />
+      <EmployeeLoginGate />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster position="top-center" richColors />

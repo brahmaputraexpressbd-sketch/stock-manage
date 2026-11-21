@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ShieldCheck, History, LogOut, Lock, User } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ShieldCheck, History, LogOut, Lock, User, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useAuthSession, setAdminPrivilege } from "@/lib/auth-session";
+import { useAuthSession, setAdminPrivilege, logout } from "@/lib/auth-session";
 import { recordActivity } from "@/lib/activity-log";
 import { AdminLoginDialog } from "./AdminLoginDialog";
 import { HistoryDialog } from "./HistoryDialog";
@@ -47,6 +48,17 @@ export function UserBar() {
           {isAdmin ? (
             <>
               <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 rounded-full bg-emerald-500/20 px-2.5 text-xs text-primary-foreground hover:bg-emerald-500/30"
+              >
+                <Link to="/admin">
+                  <LayoutDashboard className="size-3.5" />
+                  <span>অ্যাডমিন প্যানেল</span>
+                </Link>
+              </Button>
+              <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setHistoryDialogOpen(true)}
@@ -66,15 +78,29 @@ export function UserBar() {
               </Button>
             </>
           ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setAdminDialogOpen(true)}
-              className="h-7 gap-1 rounded-full bg-primary-foreground/15 px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary-foreground/25 hover:text-primary-foreground"
-            >
-              <Lock className="size-3.5" />
-              <span>অ্যাডমিন লগইন</span>
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  logout();
+                  toast.info("লগআউট সম্পন্ন হয়েছে");
+                }}
+                className="h-7 gap-1 rounded-full bg-primary-foreground/15 px-2.5 text-xs text-primary-foreground hover:bg-destructive hover:text-destructive-foreground"
+              >
+                <LogOut className="size-3.5" />
+                <span>লগআউট</span>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setAdminDialogOpen(true)}
+                className="h-7 gap-1 rounded-full bg-primary-foreground/15 px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary-foreground/25 hover:text-primary-foreground"
+              >
+                <Lock className="size-3.5" />
+                <span>অ্যাডমিন লগইন</span>
+              </Button>
+            </>
           )}
         </div>
       </div>

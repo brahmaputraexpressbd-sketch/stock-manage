@@ -93,7 +93,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
     const stockNoKolNum = stockNoKol.trim() === "" ? 0 : Number(stockNoKol);
 
     let problem: string | null = null;
-    if (!trimmed) problem = "বেডশিটের নাম লিখুন";
+    if (!trimmed) problem = "পণ্যের নাম লিখুন";
     else if (trimmed.length > 120) problem = "নাম ১২০ অক্ষরের মধ্যে রাখুন";
     else if (!hasKol && !hasNoKol) problem = "কমপক্ষে কোল সহ বা কোল ছাড়া যেকোনো একটির দাম লিখুন";
     else if (hasKol && (Number.isNaN(priceNum) || priceNum <= 0)) problem = "কোল সহ সঠিক দাম লিখুন";
@@ -148,7 +148,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
         await recordActivity(`${userName} added a product: ${trimmed}`);
       }
 
-      toast.success(product ? "আপডেট হয়েছে" : "বেডশিট যোগ হয়েছে");
+      toast.success(product ? "আপডেট হয়েছে" : "পণ্য যোগ হয়েছে");
       onSaved();
       onOpenChange(false);
     } catch (err) {
@@ -164,7 +164,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       <DialogContent className="max-h-[92vh] overflow-y-auto rounded-2xl sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl font-normal">
-            {product ? "বেডশিট এডিট" : "নতুন বেডশিট"}
+            {product ? "পণ্য এডিট" : "নতুন পণ্য"}
           </DialogTitle>
           <DialogDescription>
             কোল সহ বা কোল ছাড়া (অথবা দুটোই) যেকোনো একটির দাম ও স্টক দিন। ছবি নিজে থেকেই ছোট হয়ে
@@ -222,12 +222,12 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="p-name">বেডশিটের নাম</Label>
+            <Label htmlFor="p-name">পণ্যের নাম</Label>
             <Input
               id="p-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="যেমন: কটন বেডশিট (কিং সাইজ, নীল ফুল)"
+              placeholder="যেমন: কটন বেডশিট, শাড়ি, থ্রি-পিস"
               className="h-11 text-base"
               maxLength={120}
             />

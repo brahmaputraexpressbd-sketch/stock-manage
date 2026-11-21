@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ProductCard } from "@/components/products/ProductCard";
 import { ProductDialog } from "@/components/products/ProductDialog";
+import { OrderEntryDialog } from "@/components/orders/OrderEntryDialog";
+import { ShoppingBag } from "lucide-react";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -72,15 +74,15 @@ export const Route = createFileRoute("/")({
   validateSearch: zodValidator(searchSchema),
   head: () => ({
     meta: [
-      { title: "Worny's World — বেডশিট, দাম ও স্টক" },
+      { title: "ব্রহ্মপুত্র Express — পণ্য ও স্টক" },
       {
         name: "description",
-        content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।",
+        content: "ব্রহ্মপুত্র Express — সব পণ্যের নাম, দাম, স্টক এক জায়গায়। Style for Life, Comfort for Home.",
       },
-      { property: "og:title", content: "Worny's World — বেডশিট, দাম ও স্টক" },
+      { property: "og:title", content: "ব্রহ্মপুত্র Express — পণ্য ও স্টক" },
       {
         property: "og:description",
-        content: "ছবিসহ বেডশিটের নাম, দাম, স্টক আর নোট এক জায়গায় লিখে রাখুন ও আপডেট করুন।",
+        content: "ব্রহ্মপুত্র Express — সব পণ্যের নাম, দাম, স্টক এক জায়গায়।",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -132,6 +134,7 @@ function Index() {
     });
   const [editing, setEditing] = useState<Product | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState<Product | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showInsights, setShowInsights] = useState(false);
@@ -218,7 +221,7 @@ function Index() {
       <header className="bg-hero px-5 pb-16 pt-6 text-primary-foreground sm:rounded-b-3xl space-y-3">
         <UserBar />
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm opacity-80">বেডশিট কালেকশন</p>
+          <p className="text-sm opacity-80">পণ্য তালিকা</p>
           {pwa.canInstall && pwa.dismissed && (
             <button
               type="button"
@@ -231,12 +234,12 @@ function Index() {
             </button>
           )}
         </div>
-        <h1 className="font-display text-4xl tracking-tight">Worny's World</h1>
-        <p className="mt-1 text-sm opacity-80">প্রতিটা বেডশিটের নাম, দাম, স্টক — আর ভুলবেন না।</p>
+        <h1 className="font-display text-4xl tracking-tight">ব্রহ্মপুত্র Express</h1>
+        <p className="mt-1 text-sm opacity-80">Style for Life, Comfort for Home.</p>
       </header>
 
       <section className="-mt-11 grid grid-cols-3 gap-2 px-4">
-        <Stat label="বেডশিট" value={formatNumber(stats.count)} loading={isLoading} />
+        <Stat label="পণ্য" value={formatNumber(stats.count)} loading={isLoading} />
         <Stat label="মোট স্টক" value={formatNumber(stats.totalStock)} loading={isLoading} />
         <Stat label="কম/শেষ" value={formatNumber(stats.low)} highlight={stats.low > 0} loading={isLoading} />
       </section>
@@ -265,7 +268,7 @@ function Index() {
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                     <Database className="size-3.5 text-primary" />
-                    ছবির স্টোরেজ (Supabase Free)
+                    ছবির স্টোরেজ
                   </span>
                   <span className="font-semibold tabular-nums text-foreground">
                     {storageEstimate
@@ -415,7 +418,7 @@ function Index() {
           <Input
             value={search.q}
             onChange={(e) => setSearch({ q: e.target.value })}
-            placeholder="বেডশিট খুঁজুন…"
+            placeholder="পণ্য খুঁজুন…"
             className="h-11 rounded-xl bg-card pl-9 text-base"
           />
         </div>
@@ -490,11 +493,11 @@ function Index() {
           <div className="flex flex-col items-center py-16 text-center text-muted-foreground">
             <PackageOpen className="size-12" />
             <p className="mt-3 font-medium text-foreground">
-              {products.length === 0 ? "এখনো কোনো বেডশিট যোগ করা হয়নি" : "কিছু পাওয়া যায়নি"}
+              {products.length === 0 ? "এখনো কোনো পণ্য যোগ করা হয়নি" : "কিছু পাওয়া যায়নি"}
             </p>
             {products.length === 0 && isAdmin && (
               <Button className="mt-4" onClick={openNew}>
-                <Plus /> প্রথম বেডশিট যোগ করুন
+                <Plus /> প্রথম পণ্য যোগ করুন
               </Button>
             )}
           </div>
@@ -578,13 +581,37 @@ function Index() {
         </nav>
       )}
 
-      {isAdmin && (
-        <div className="fixed inset-x-0 bottom-5 z-20 flex justify-center">
+      {isAdmin ? (
+        <div className="fixed inset-x-0 bottom-5 z-20 flex justify-center gap-2">
           <Button variant="fab" size="fab" onClick={openNew}>
-            <Plus className="!size-5" /> নতুন বেডশিট
+            <Plus className="!size-5" /> নতুন পণ্য
+          </Button>
+          <Button
+            variant="fab"
+            size="fab"
+            className="bg-emerald-700 hover:bg-emerald-800"
+            onClick={() => setOrderDialogOpen(true)}
+          >
+            <ShoppingBag className="!size-5" /> নতুন অর্ডার
+          </Button>
+        </div>
+      ) : (
+        <div className="fixed inset-x-0 bottom-5 z-20 flex justify-center">
+          <Button
+            variant="fab"
+            size="fab"
+            className="bg-emerald-700 hover:bg-emerald-800"
+            onClick={() => setOrderDialogOpen(true)}
+          >
+            <ShoppingBag className="!size-5" /> নতুন অর্ডার এন্ট্রি
           </Button>
         </div>
       )}
+
+      <OrderEntryDialog
+        open={orderDialogOpen}
+        onOpenChange={setOrderDialogOpen}
+      />
 
       <ProductDialog
         open={dialogOpen}

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Worny's World — বেডশিট কালেকশন",
-  "short_name": "Worny's World",
-  "description": "বেডশিট স্টক ম্যানেজমেন্ট — Worny's World",
+  "name": "ব্রহ্মপুত্র Express — পণ্য ও স্টক",
+  "short_name": "ব্রহ্মপুত্র Express",
+  "description": "ব্রহ্মপুত্র Express — ইনভেন্টরি ম্যানেজমেন্ট",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -25,10 +25,17 @@
   "categories": ["business", "productivity"],
   "shortcuts": [
     {
-      "name": "সব বেডশিট",
-      "short_name": "কালেকশন",
-      "description": "বেডশিট কালেকশন দেখুন",
+      "name": "সব পণ্য",
+      "short_name": "পণ্য",
+      "description": "পণ্য তালিকা দেখুন",
       "url": "/",
+      "icons": [{ "src": "/icon-96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "অ্যাডমিন প্যানেল",
+      "short_name": "অ্যাডমিন",
+      "description": "অ্যাডমিন ড্যাশবোর্ড",
+      "url": "/admin",
       "icons": [{ "src": "/icon-96.png", "sizes": "96x96", "type": "image/png" }]
     }
   ]

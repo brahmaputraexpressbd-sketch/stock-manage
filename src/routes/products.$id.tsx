@@ -40,10 +40,10 @@ import { useDebouncedStock } from "@/hooks/use-debounced-stock";
 export const Route = createFileRoute("/products/$id")({
   head: () => ({
     meta: [
-      { title: "বেডশিটের বিস্তারিত — Worny's World" },
-      { name: "description", content: "বেডশিটের ছবি, দাম, স্টক আর নোট দেখুন ও আপডেট করুন।" },
-      { property: "og:title", content: "বেডশিটের বিস্তারিত — Worny's World" },
-      { property: "og:description", content: "বেডশিটের ছবি, দাম, স্টক আর নোট দেখুন ও আপডেট করুন।" },
+      { title: "পণ্যের বিস্তারিত — ব্রহ্মপুত্র Express" },
+      { name: "description", content: "পণ্যের ছবি, দাম, স্টক আর নোট দেখুন।" },
+      { property: "og:title", content: "পণ্যের বিস্তারিত — ব্রহ্মপুত্র Express" },
+      { property: "og:description", content: "পণ্যের ছবি, দাম, স্টক আর নোট দেখুন।" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -117,7 +117,7 @@ function ProductDetail() {
 
   const back = (
     <Link to="/" className="inline-flex items-center gap-1.5 text-sm font-medium">
-      <ArrowLeft className="size-4" /> সব বেডশিট
+      <ArrowLeft className="size-4" /> সব পণ্য
     </Link>
   );
 
@@ -195,7 +195,7 @@ function ProductDetail() {
       <div className="mx-auto max-w-2xl px-5 py-10">
         {back}
         <p className="mt-10 text-center text-muted-foreground">
-          {isError ? "লোড করা যায়নি।" : "এই বেডশিটটি পাওয়া যায়নি।"}
+          {isError ? "লোড করা যায়নি।" : "এই পণ্যটি পাওয়া যায়নি।"}
         </p>
         {isError && (
           <div className="mt-3 text-center">

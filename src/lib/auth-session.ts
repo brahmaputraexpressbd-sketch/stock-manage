@@ -1,28 +1,31 @@
 import { useState, useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import type { Employee } from "@/lib/types";
 
 export type UserSession = {
   name: string;
   isAdmin: boolean;
+  employeeDbId?: string;
+  employeeCode?: string;
+  role: "admin" | "employee";
 };
 
-const STORAGE_KEY = "ww_user_session";
-const SESSION_EVENT = "ww_auth_changed";
+const STORAGE_KEY = "be_user_session";
+const SESSION_EVENT = "be_auth_changed";
 
 const ADMIN_EMAIL = "admin@gmail.com";
 const ADMIN_PASS = "#import#pyqt#";
+
+// ── Storage helpers ─────────────────────────────────────────
 
 export function getStoredSession(): UserSession | null {
   if (typeof window === "undefined") return null;
   try {
     let raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      raw = window.sessionStorage.getItem(STORAGE_KEY);
-    }
+    if (!raw) raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw && typeof document !== "undefined") {
       const match = document.cookie.match(new RegExp(`(^| )${STORAGE_KEY}=([^;]+)`));
-      if (match && match[2]) {
-        raw = decodeURIComponent(match[2]);
-      }
+      if (match?.[2]) raw = decodeURIComponent(match[2]);
     }
     if (!raw) return null;
     const parsed = JSON.parse(raw);
@@ -30,10 +33,13 @@ export function getStoredSession(): UserSession | null {
       return {
         name: parsed.name.trim(),
         isAdmin: Boolean(parsed.isAdmin),
+        employeeDbId: parsed.employeeDbId,
+        employeeCode: parsed.employeeCode,
+        role: parsed.role || (parsed.isAdmin ? "admin" : "employee"),
       };
     }
-  } catch (e) {
-    console.error("Failed to parse stored session:", e);
+  } catch {
+    // ignore
   }
   return null;
 }
@@ -52,48 +58,141 @@ export function saveSession(session: UserSession | null) {
       document.cookie = `${STORAGE_KEY}=; path=/; max-age=0; SameSite=Lax`;
     }
     window.dispatchEvent(new Event(SESSION_EVENT));
-  } catch (e) {
-    console.error("Failed to save session:", e);
+  } catch {
+    // ignore
   }
 }
+
+// ── Admin auth ──────────────────────────────────────────────
 
 export function authenticateAdmin(email: string, pass: string): boolean {
   return email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase() && pass === ADMIN_PASS;
 }
 
-export function setGuestUser(name: string): UserSession {
+export function setAdminPrivilege(isAdmin: boolean): UserSession | null {
+  const current = getStoredSession();
+  if (!current) return null;
+  const updated: UserSession = { ...current, isAdmin, role: isAdmin ? "admin" : current.role };
+  saveSession(updated);
+  return updated;
+}
+
+export function loginAsAdmin(name: string): UserSession {
   const session: UserSession = {
-    name: name.trim(),
-    isAdmin: false,
+    name: name.trim() || "Admin",
+    isAdmin: true,
+    role: "admin",
   };
   saveSession(session);
   return session;
 }
 
-export function setAdminPrivilege(isAdmin: boolean): UserSession | null {
-  const current = getStoredSession();
-  if (!current) return null;
-  const updated: UserSession = {
-    ...current,
-    isAdmin,
-  };
-  saveSession(updated);
-  return updated;
+// ── Employee auth ───────────────────────────────────────────
+
+export type AuthResult = {
+  success: boolean;
+  message: string;
+  session?: UserSession;
+};
+
+export async function authenticateEmployee(
+  employeeCode: string,
+  name: string,
+): Promise<AuthResult> {
+  const code = employeeCode.trim().toUpperCase();
+  const empName = name.trim();
+
+  if (!code || !empName) {
+    return { success: false, message: "আইডি কোড এবং নাম দিন" };
+  }
+
+  try {
+    // Check if employee exists
+    const { data: existing, error: fetchErr } = await (supabase as any)
+      .from("employees")
+      .select("*")
+      .eq("employee_id", code)
+      .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+
+    if (existing) {
+      const emp = existing as Employee;
+
+      // Verify name matches (case-insensitive)
+      if (emp.name.toLowerCase() !== empName.toLowerCase()) {
+        return { success: false, message: "আইডি কোড বা নাম মিলছে না" };
+      }
+
+      if (emp.status === "approved") {
+        const session: UserSession = {
+          name: emp.name,
+          isAdmin: false,
+          employeeDbId: emp.id,
+          employeeCode: emp.employee_id,
+          role: "employee",
+        };
+        saveSession(session);
+        return { success: true, message: "সফলভাবে লগইন হয়েছে", session };
+      }
+
+      if (emp.status === "pending") {
+        return {
+          success: false,
+          message: "আপনার রিকোয়েস্ট এখনও পেন্ডিং আছে। অ্যাডমিন অ্যাপ্রুভ করলে প্রবেশ করতে পারবেন।",
+        };
+      }
+
+      // rejected
+      return {
+        success: false,
+        message: "আপনার অ্যাক্সেস প্রত্যাখ্যান করা হয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।",
+      };
+    }
+
+    // Employee not found → create pending request
+    const { error: insertErr } = await (supabase as any)
+      .from("employees")
+      .insert({ employee_id: code, name: empName, status: "pending" });
+
+    if (insertErr) throw insertErr;
+
+    return {
+      success: false,
+      message: "রিকোয়েস্ট পাঠানো হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলে প্রবেশ করতে পারবেন।",
+    };
+  } catch (err) {
+    console.error("Employee auth error:", err);
+    return { success: false, message: "লগইন করতে সমস্যা হয়েছে, আবার চেষ্টা করুন।" };
+  }
 }
+
+// Keep old setGuestUser for backward compat
+export function setGuestUser(name: string): UserSession {
+  const session: UserSession = {
+    name: name.trim(),
+    isAdmin: false,
+    role: "employee",
+  };
+  saveSession(session);
+  return session;
+}
+
+export function logout() {
+  saveSession(null);
+}
+
+// ── React hook ──────────────────────────────────────────────
 
 export function useAuthSession() {
   const [session, setSession] = useState<UserSession | null>(null);
   const [isReady, setIsReady] = useState(false);
 
   useEffect(() => {
-    // Read stored session on client mount to avoid SSR hydration mismatches
     setSession(getStoredSession());
     setIsReady(true);
 
-    const handleUpdate = () => {
-      setSession(getStoredSession());
-    };
-
+    const handleUpdate = () => setSession(getStoredSession());
     window.addEventListener(SESSION_EVENT, handleUpdate);
     window.addEventListener("storage", handleUpdate);
     return () => {
@@ -108,5 +207,8 @@ export function useAuthSession() {
     isAdmin: Boolean(session?.isAdmin),
     isLoggedIn: Boolean(session?.name),
     isReady,
+    employeeDbId: session?.employeeDbId,
+    employeeCode: session?.employeeCode,
+    role: session?.role ?? "employee",
   };
 }
