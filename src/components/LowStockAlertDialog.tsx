@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Bell, ArrowRight } from "lucide-react";
+import { Bell, ArrowRight, Users } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,7 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lowStockProducts: any[];
+  pendingEmployees?: any[];
   isAdmin: boolean;
   onRequireAdmin?: () => void;
 };
@@ -21,9 +22,12 @@ export function LowStockAlertDialog({
   open,
   onOpenChange,
   lowStockProducts,
+  pendingEmployees = [],
   isAdmin,
   onRequireAdmin,
 }: Props) {
+  const totalCount = lowStockProducts.length + (isAdmin ? pendingEmployees.length : 0);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[340px] rounded-3xl border-2 border-[#E7E3D8] bg-[#FFFDF8] p-5 shadow-2xl">
@@ -31,13 +35,43 @@ export function LowStockAlertDialog({
           <div className="relative flex size-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-500">
             <Bell className="size-7 fill-amber-400 text-amber-500" />
             <span className="absolute -right-1.5 -top-1.5 flex min-w-5 h-5 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[11px] font-bold text-white shadow">
-              {formatNumber(lowStockProducts.length)}
+              {formatNumber(totalCount)}
             </span>
           </div>
           <DialogTitle className="font-display text-lg font-bold text-[#DC2626]">
-            কম স্টকের সতর্কতা!
+            সতর্কতা ও নোটিফিকেশন
           </DialogTitle>
         </div>
+
+        {/* Pending Employee Requests (Admin only) */}
+        {isAdmin && pendingEmployees.length > 0 && (
+          <div className="mt-2 rounded-2xl border border-amber-200 bg-amber-50/90 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                <Users className="size-4 text-amber-600" />
+                এমপ্লয়ী রিকোয়েস্ট ({formatNumber(pendingEmployees.length)})
+              </span>
+              <Link
+                to="/admin/employees"
+                onClick={() => onOpenChange(false)}
+                className="text-[11px] font-bold text-[#0B462B] hover:underline"
+              >
+                অ্যাপ্রুভ করুন →
+              </Link>
+            </div>
+            <ul className="space-y-1">
+              {pendingEmployees.slice(0, 3).map((emp: any) => (
+                <li
+                  key={emp.id}
+                  className="flex items-center justify-between text-[11px] text-amber-950 bg-white/80 rounded-lg px-2.5 py-1"
+                >
+                  <span className="font-semibold truncate">{emp.name}</span>
+                  <span className="font-mono text-amber-700">{emp.employee_id}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="mt-2 space-y-2.5">
           <p className="text-xs font-medium text-slate-600">

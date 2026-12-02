@@ -38,7 +38,7 @@ import {
 } from "@/lib/products";
 import { totalStock, needsRestock } from "@/lib/catalog";
 import { useAuthSession, logout } from "@/lib/auth-session";
-import { categoriesQueryKey, ordersQueryKey, type Category } from "@/lib/types";
+import { categoriesQueryKey, ordersQueryKey, employeesQueryKey, type Category } from "@/lib/types";
 
 const searchSchema = z.object({
   q: fallback(z.string(), "").default(""),
@@ -116,6 +116,21 @@ export function BrahmaputraHome() {
     },
   });
 
+  const { data: pendingEmployees = [] } = useQuery({
+    queryKey: [...employeesQueryKey, "pending"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("employees")
+        .select("*")
+        .eq("status", "pending")
+        .order("created_at", { ascending: false });
+      if (error) return [];
+      return data ?? [];
+    },
+    enabled: isAdmin,
+    refetchInterval: 15000,
+  });
+
   // Calculations
   const today = new Date().toISOString().slice(0, 10);
   const todaySalesCount = orders.filter(
@@ -130,6 +145,7 @@ export function BrahmaputraHome() {
     [products],
   );
   const lowStockCount = lowStockProducts.length;
+  const totalAlertCount = lowStockCount + (isAdmin ? pendingEmployees.length : 0);
 
   // Pick a featured product image for the home hero banner if available
   const heroImageSrc = useMemo(() => {
@@ -203,9 +219,9 @@ export function BrahmaputraHome() {
             aria-label="কম স্টকের সতর্কতা"
           >
             <Bell className="size-5 text-emerald-100" />
-            {lowStockCount > 0 && (
+            {totalAlertCount > 0 && (
               <span className="absolute -top-0.5 -right-0.5 flex min-w-4 h-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white shadow">
-                {formatNumber(lowStockCount)}
+                {formatNumber(totalAlertCount)}
               </span>
             )}
           </button>
@@ -265,6 +281,24 @@ export function BrahmaputraHome() {
               </Button>
             </div>
           </section>
+
+          {/* Pending Employee Request Alert Banner for Admin */}
+          {isAdmin && pendingEmployees.length > 0 && (
+            <Link
+              to="/admin/employees"
+              className="flex items-center justify-between gap-2 rounded-2xl border border-amber-300/80 bg-amber-50 px-3.5 py-2.5 text-xs shadow-2xs hover:bg-amber-100/80 transition"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[11px]">
+                  {formatNumber(pendingEmployees.length)}
+                </span>
+                <span className="font-semibold text-amber-950 truncate">
+                  নতুন এমপ্লয়ী অনুমোদনের অপেক্ষায়
+                </span>
+              </div>
+              <span className="shrink-0 font-bold text-[#0B462B]">দেখুন →</span>
+            </Link>
+          )}
 
           {/* 2x2 Metric Stats Grid (Icon on left, text on right — exact mockup layout) */}
           <section className="grid grid-cols-2 gap-3">
@@ -648,6 +682,7 @@ export function BrahmaputraHome() {
         open={lowStockOpen}
         onOpenChange={setLowStockOpen}
         lowStockProducts={lowStockProducts}
+        pendingEmployees={pendingEmployees}
         isAdmin={isAdmin}
         onRequireAdmin={() => setAdminLoginOpen(true)}
       />

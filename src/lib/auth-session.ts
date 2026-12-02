@@ -11,7 +11,42 @@ export type UserSession = {
 };
 
 const STORAGE_KEY = "be_user_session";
+const PENDING_EMP_KEY = "be_pending_employee";
 const SESSION_EVENT = "be_auth_changed";
+
+export type PendingEmployeeRequest = {
+  employeeCode: string;
+  name: string;
+  status: "pending" | "rejected";
+};
+
+export function getPendingEmployee(): PendingEmployeeRequest | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_EMP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.employeeCode && parsed?.name && (parsed.status === "pending" || parsed.status === "rejected")) {
+      return parsed as PendingEmployeeRequest;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function savePendingEmployee(req: PendingEmployeeRequest | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (req) {
+      window.localStorage.setItem(PENDING_EMP_KEY, JSON.stringify(req));
+    } else {
+      window.localStorage.removeItem(PENDING_EMP_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 const ADMIN_EMAIL = "admin@gmail.com";
 const ADMIN_PASS = "admin";
@@ -92,6 +127,7 @@ export function loginAsAdmin(name: string): UserSession {
 
 export type AuthResult = {
   success: boolean;
+  status?: "approved" | "pending" | "rejected";
   message: string;
   session?: UserSession;
 };
@@ -126,6 +162,7 @@ export async function authenticateEmployee(
       }
 
       if (emp.status === "approved") {
+        savePendingEmployee(null);
         const session: UserSession = {
           name: emp.name,
           isAdmin: false,
@@ -134,19 +171,23 @@ export async function authenticateEmployee(
           role: "employee",
         };
         saveSession(session);
-        return { success: true, message: "সফলভাবে লগইন হয়েছে", session };
+        return { success: true, status: "approved", message: "সফলভাবে লগইন হয়েছে", session };
       }
 
       if (emp.status === "pending") {
+        savePendingEmployee({ employeeCode: code, name: emp.name, status: "pending" });
         return {
           success: false,
+          status: "pending",
           message: "আপনার রিকোয়েস্ট এখনও পেন্ডিং আছে। অ্যাডমিন অ্যাপ্রুভ করলে প্রবেশ করতে পারবেন।",
         };
       }
 
       // rejected
+      savePendingEmployee({ employeeCode: code, name: emp.name, status: "rejected" });
       return {
         success: false,
+        status: "rejected",
         message: "আপনার অ্যাক্সেস প্রত্যাখ্যান করা হয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।",
       };
     }
@@ -158,8 +199,10 @@ export async function authenticateEmployee(
 
     if (insertErr) throw insertErr;
 
+    savePendingEmployee({ employeeCode: code, name: empName, status: "pending" });
     return {
       success: false,
+      status: "pending",
       message: "রিকোয়েস্ট পাঠানো হয়েছে! অ্যাডমিন অ্যাপ্রুভ করলে প্রবেশ করতে পারবেন।",
     };
   } catch (err) {

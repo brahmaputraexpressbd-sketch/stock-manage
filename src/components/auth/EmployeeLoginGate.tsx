@@ -1,12 +1,27 @@
 import { useState, useEffect } from "react";
-import { Lock, ShieldCheck, User, ArrowRight, Eye, EyeOff, Loader2, IdCard } from "lucide-react";
+import {
+  Lock,
+  ShieldCheck,
+  User,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Loader2,
+  IdCard,
+  Clock,
+  XCircle,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   authenticateAdmin,
   authenticateEmployee,
+  getPendingEmployee,
   loginAsAdmin,
+  savePendingEmployee,
   useAuthSession,
+  type PendingEmployeeRequest,
 } from "@/lib/auth-session";
 import { BrandLogo } from "@/components/BrandLogo";
 import { toast } from "sonner";
@@ -18,6 +33,10 @@ export function EmployeeLoginGate() {
   const isBlocked = isReady && !session?.name;
 
   const [tab, setTab] = useState<TabId>("employee");
+  const [pendingReq, setPendingReq] = useState<PendingEmployeeRequest | null>(() =>
+    getPendingEmployee(),
+  );
+  const [checkingStatus, setCheckingStatus] = useState(false);
   // Employee fields
   const [empCode, setEmpCode] = useState("");
   const [empName, setEmpName] = useState("");
@@ -42,7 +61,48 @@ export function EmployeeLoginGate() {
     };
   }, [isBlocked]);
 
+  // Auto-check pending employee request status every 5 seconds
+  useEffect(() => {
+    if (!isBlocked || !pendingReq || pendingReq.status !== "pending") return;
+
+    const checkOnce = async () => {
+      try {
+        const res = await authenticateEmployee(pendingReq.employeeCode, pendingReq.name);
+        if (res.success) {
+          setPendingReq(null);
+          toast.success("অ্যাডমিন আপনার অ্যাক্সেস অ্যাপ্রুভ করেছেন!");
+        } else if (res.status === "rejected") {
+          setPendingReq({ ...pendingReq, status: "rejected" });
+        }
+      } catch {
+        // ignore network errors during background poll
+      }
+    };
+
+    const timer = setInterval(checkOnce, 5000);
+    return () => clearInterval(timer);
+  }, [isBlocked, pendingReq]);
+
   if (!isBlocked) return null;
+
+  const handleManualStatusCheck = async () => {
+    if (!pendingReq) return;
+    setCheckingStatus(true);
+    try {
+      const res = await authenticateEmployee(pendingReq.employeeCode, pendingReq.name);
+      if (res.success) {
+        setPendingReq(null);
+        toast.success("অ্যাডমিন আপনার অ্যাক্সেস অ্যাপ্রুভ করেছেন!");
+      } else if (res.status === "rejected") {
+        setPendingReq({ ...pendingReq, status: "rejected" });
+        toast.error("আপনার রিকোয়েস্টটি বাতিল করা হয়েছে।");
+      } else {
+        toast.info("অ্যাডমিন এখনও অ্যাপ্রুভ করেননি।");
+      }
+    } finally {
+      setCheckingStatus(false);
+    }
+  };
 
   const handleEmployeeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,10 +111,17 @@ export function EmployeeLoginGate() {
     try {
       const result = await authenticateEmployee(empCode, empName);
       if (result.success) {
+        setPendingReq(null);
         toast.success("সফলভাবে লগইন হয়েছে!");
+      } else if (result.status === "pending" || result.status === "rejected") {
+        setPendingReq({
+          employeeCode: empCode.trim().toUpperCase(),
+          name: empName.trim(),
+          status: result.status,
+        });
       } else {
         setEmpMsg(result.message);
-        setEmpMsgType(result.message.includes("পাঠানো হয়েছে") || result.message.includes("পেন্ডিং") ? "info" : "error");
+        setEmpMsgType("error");
       }
     } finally {
       setEmpLoading(false);
@@ -88,6 +155,86 @@ export function EmployeeLoginGate() {
         </div>
 
         <div className="p-6 sm:p-7">
+        {pendingReq ? (
+          <div className="space-y-4 text-center">
+            {pendingReq.status === "pending" ? (
+              <>
+                <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+                  <Clock className="size-7" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    অ্যাডমিন অনুমোদনের অপেক্ষায়
+                  </h2>
+                  <p className="text-xs font-semibold text-[#0B462B]">
+                    {pendingReq.name} ({pendingReq.employeeCode})
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed pt-1">
+                    আপনার রিকোয়েস্ট পাঠানো হয়েছে। অ্যাডমিন এখনও অ্যাপ্রুভ করেননি—অ্যাপ্রুভ
+                    করার সাথে সাথেই আপনি সরাসরি প্রবেশ করতে পারবেন।
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  onClick={handleManualStatusCheck}
+                  disabled={checkingStatus}
+                  className="h-11 w-full gap-2 rounded-xl bg-[#0B462B] hover:bg-[#135F3B] text-white text-sm font-semibold"
+                >
+                  {checkingStatus ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="size-4" />
+                  )}
+                  স্ট্যাটাস চেক করুন
+                </Button>
+              </>
+            ) : (
+              <>
+                <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-rose-100 text-[#DC2626]">
+                  <XCircle className="size-7" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="font-display text-lg font-bold text-[#DC2626]">
+                    অ্যাক্সেস বাতিল করা হয়েছে
+                  </h2>
+                  <p className="text-xs font-semibold text-slate-700">
+                    {pendingReq.name} ({pendingReq.employeeCode})
+                  </p>
+                  <p className="text-xs text-slate-600 leading-relaxed pt-1">
+                    দুঃখিত, অ্যাডমিন আপনার অ্যাক্সেস রিকোয়েস্টটি বাতিল (Reject) করেছেন। অনুগ্রহ
+                    করে অ্যাডমিনের সাথে যোগাযোগ করুন।
+                  </p>
+                </div>
+              </>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  savePendingEmployee(null);
+                  setPendingReq(null);
+                  setTab("employee");
+                }}
+                className="font-semibold text-slate-600 hover:text-slate-900 hover:underline"
+              >
+                অন্য আইডি দিয়ে চেষ্টা করুন
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  savePendingEmployee(null);
+                  setPendingReq(null);
+                  setTab("admin");
+                }}
+                className="font-semibold text-[#0B462B] hover:underline"
+              >
+                অ্যাডমিন লগইন
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Tabs */}
         <div className="flex gap-1 rounded-xl bg-[#F7F5EE] p-1 border border-[#E7E3D8]">
           <button
@@ -250,6 +397,8 @@ export function EmployeeLoginGate() {
               অ্যাডমিন লগইন
             </Button>
           </form>
+        )}
+          </>
         )}
         </div>
       </div>
