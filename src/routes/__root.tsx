@@ -100,7 +100,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         name: "description",
         content: "ব্রহ্মপুত্র Express — Style for Life, Comfort for Home.",
       },
-      { name: "theme-color", content: "#2f5d4a" },
+      { name: "theme-color", content: "#0B462B" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },

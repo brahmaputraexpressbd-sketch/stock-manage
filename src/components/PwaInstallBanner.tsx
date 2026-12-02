@@ -10,34 +10,34 @@ export function PwaInstallBanner() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-2">
-      <div className="flex items-center gap-3 rounded-2xl border bg-card p-3 shadow-card">
+    <div className="mx-auto max-w-md px-3 py-1.5">
+      <div className="flex items-center gap-2.5 rounded-xl border border-[#E7E3D8] bg-white px-2.5 py-1.5 shadow-xs">
         <img
           src="/icon-72.png"
-          alt="Worny's World"
-          width={40}
-          height={40}
-          className="size-10 shrink-0 rounded-xl object-cover"
+          alt="ব্রহ্মপুত্র Express"
+          width={32}
+          height={32}
+          className="size-8 shrink-0 rounded-lg object-cover"
         />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold leading-tight text-foreground">
-            Worny's World অ্যাপ ইনস্টল করুন
+          <p className="truncate text-xs font-bold text-slate-800">
+            ব্রহ্মপুত্র Express অ্যাপ
           </p>
-          {hasNativePrompt ? (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              ফোনের হোম স্ক্রিন থেকে এক ট্যাপে খুলতে পারবেন।
-            </p>
-          ) : (
-            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-              <span>নিচে</span>
-              <Share className="inline size-3.5 text-primary" />
-              <span>Share চেপে “Add to Home Screen” দিন।</span>
+          {!hasNativePrompt && (
+            <p className="flex items-center gap-1 text-[10px] text-slate-500 truncate">
+              <Share className="inline size-3 text-[#0B462B]" />
+              <span>Share → Add to Home Screen</span>
             </p>
           )}
         </div>
         {hasNativePrompt && (
-          <Button size="sm" onClick={install} disabled={installing} className="shrink-0 rounded-xl">
-            <Download className="size-4" />
+          <Button
+            size="sm"
+            onClick={install}
+            disabled={installing}
+            className="h-7 shrink-0 rounded-lg bg-[#0B462B] hover:bg-[#135F3B] px-2.5 text-xs font-semibold text-white"
+          >
+            <Download className="size-3.5" />
             ইনস্টল
           </Button>
         )}
@@ -45,9 +45,9 @@ export function PwaInstallBanner() {
           type="button"
           onClick={dismiss}
           aria-label="বন্ধ করুন"
-          className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="shrink-0 rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
         >
-          <X className="size-4" />
+          <X className="size-3.5" />
         </button>
       </div>
     </div>

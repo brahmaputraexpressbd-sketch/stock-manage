@@ -17,7 +17,7 @@ import { removeProductImage, uploadProductImage, type Product } from "@/lib/prod
 import { useAuthSession } from "@/lib/auth-session";
 import { recordActivity } from "@/lib/activity-log";
 import { categoriesQueryKey, type Category } from "@/lib/types";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 type Props = {
   open: boolean;
@@ -35,8 +35,12 @@ type VariantRow = {
 
 export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
   const { userName } = useAuthSession();
+  const qc = useQueryClient();
   const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [savingCategory, setSavingCategory] = useState(false);
   const [description, setDescription] = useState("");
   const [note, setNote] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -299,39 +303,102 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
                     type="button"
                     className="text-[11px] text-[#0B462B] font-semibold hover:underline flex items-center gap-0.5"
                     onClick={() => {
-                      const newCatName = prompt("নতুন ক্যাটাগরির নাম লিখুন (যেমন: জুতা, ব্যাগ):");
-                      if (newCatName && newCatName.trim()) {
-                        const trimmed = newCatName.trim();
-                        const newCat = {
-                          id: `cat-${Date.now()}`,
-                          name: trimmed,
-                          slug: trimmed.toLowerCase().replace(/\s+/g, "-"),
-                          icon: null,
-                          sort_order: categories.length + 1,
-                        };
-                        const updated = [...categories, newCat];
-                        localStorage.setItem("local_categories", JSON.stringify(updated));
-                        (supabase as any).from("categories").insert({ name: trimmed, slug: newCat.slug }).then(() => {});
-                        setCategoryId(newCat.id);
-                        toast.success(`'${trimmed}' ক্যাটাগরি তৈরি হয়েছে!`);
-                      }
+                      setAddingCategory((prev) => !prev);
+                      setNewCategoryName("");
                     }}
                   >
-                    <Plus className="size-3" /> নতুন
+                    {addingCategory ? (
+                      <>
+                        <X className="size-3" /> বাতিল
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="size-3" /> নতুন
+                      </>
+                    )}
                   </button>
                 </div>
-                <select
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-[#E5E1D5] bg-white text-sm"
-                >
-                  <option value="">ক্যাটাগরি নির্বাচন করুন</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                {addingCategory ? (
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      autoFocus
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      placeholder="ক্যাটাগরির নাম (যেমন: হুডি)"
+                      className="h-10 flex-1 rounded-lg bg-white border-[#E5E1D5] text-xs"
+                      onKeyDown={async (e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const trimmed = newCategoryName.trim();
+                          if (!trimmed || savingCategory) return;
+                          setSavingCategory(true);
+                          try {
+                            const slug = `${trimmed.toLowerCase().replace(/\s+/g, "-")}-${Date.now().toString(36)}`;
+                            const { data, error } = await (supabase as any)
+                              .from("categories")
+                              .insert({ name: trimmed, slug, sort_order: categories.length + 1 })
+                              .select()
+                              .single();
+                            if (error) throw error;
+                            await qc.invalidateQueries({ queryKey: categoriesQueryKey });
+                            if (data?.id) setCategoryId(data.id);
+                            setAddingCategory(false);
+                            setNewCategoryName("");
+                            toast.success(`'${trimmed}' ক্যাটাগরি যোগ হয়েছে`);
+                          } catch {
+                            toast.error("ক্যাটাগরি যোগ করা যায়নি");
+                          } finally {
+                            setSavingCategory(false);
+                          }
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingCategory || !newCategoryName.trim()}
+                      className="h-10 rounded-lg bg-[#0B462B] hover:bg-[#135D3A] text-white text-xs font-semibold px-3"
+                      onClick={async () => {
+                        const trimmed = newCategoryName.trim();
+                        if (!trimmed) return;
+                        setSavingCategory(true);
+                        try {
+                          const slug = `${trimmed.toLowerCase().replace(/\s+/g, "-")}-${Date.now().toString(36)}`;
+                          const { data, error } = await (supabase as any)
+                            .from("categories")
+                            .insert({ name: trimmed, slug, sort_order: categories.length + 1 })
+                            .select()
+                            .single();
+                          if (error) throw error;
+                          await qc.invalidateQueries({ queryKey: categoriesQueryKey });
+                          if (data?.id) setCategoryId(data.id);
+                          setAddingCategory(false);
+                          setNewCategoryName("");
+                          toast.success(`'${trimmed}' ক্যাটাগরি যোগ হয়েছে`);
+                        } catch {
+                          toast.error("ক্যাটাগরি যোগ করা যায়নি");
+                        } finally {
+                          setSavingCategory(false);
+                        }
+                      }}
+                    >
+                      {savingCategory ? <Loader2 className="size-3.5 animate-spin" /> : "যোগ"}
+                    </Button>
+                  </div>
+                ) : (
+                  <select
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="w-full h-10 px-3 rounded-lg border border-[#E5E1D5] bg-white text-sm"
+                  >
+                    <option value="">ক্যাটাগরি নির্বাচন করুন</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
           </div>
