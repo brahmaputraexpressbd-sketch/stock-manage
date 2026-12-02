@@ -83,34 +83,34 @@
   --font-sans: "Hind Siliguri", system-ui, sans-serif;
   --font-display: "Tiro Bangla", "Hind Siliguri", serif;
 
-  /* Ledger paper + deep green ink + turmeric */
-  --background: oklch(0.975 0.014 85);
-  --foreground: oklch(0.24 0.035 160);
-  --card: oklch(0.993 0.006 85);
-  --card-foreground: oklch(0.24 0.035 160);
-  --popover: oklch(0.993 0.006 85);
-  --popover-foreground: oklch(0.24 0.035 160);
-  --primary: oklch(0.42 0.085 160);
-  --primary-foreground: oklch(0.98 0.012 90);
-  --secondary: oklch(0.93 0.03 90);
-  --secondary-foreground: oklch(0.3 0.05 160);
-  --muted: oklch(0.945 0.016 85);
-  --muted-foreground: oklch(0.5 0.03 150);
-  --accent: oklch(0.8 0.15 75);
-  --accent-foreground: oklch(0.27 0.05 60);
-  --destructive: oklch(0.56 0.19 28);
-  --destructive-foreground: oklch(0.98 0.01 90);
-  --warning: oklch(0.86 0.13 80);
-  --warning-foreground: oklch(0.35 0.08 60);
-  --success: oklch(0.9 0.06 155);
-  --success-foreground: oklch(0.33 0.08 160);
-  --border: oklch(0.89 0.022 85);
-  --input: oklch(0.87 0.025 85);
-  --ring: oklch(0.42 0.085 160);
-  --ledger-line: oklch(0.42 0.085 160 / 7%);
-  --gradient-hero: linear-gradient(150deg, oklch(0.36 0.08 162), oklch(0.46 0.09 150));
-  --shadow-card: 0 1px 0 oklch(0.24 0.035 160 / 4%), 0 8px 24px -14px oklch(0.24 0.035 160 / 25%);
-  --shadow-fab: 0 14px 30px -10px oklch(0.42 0.085 160 / 55%);
+  /* Brahmaputra Express warm cream + deep forest green + gold accent */
+  --background: oklch(0.968 0.012 88);
+  --foreground: oklch(0.22 0.035 160);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.035 160);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.035 160);
+  --primary: oklch(0.34 0.085 158);
+  --primary-foreground: oklch(0.99 0.005 90);
+  --secondary: oklch(0.94 0.02 90);
+  --secondary-foreground: oklch(0.28 0.05 158);
+  --muted: oklch(0.945 0.014 88);
+  --muted-foreground: oklch(0.48 0.025 150);
+  --accent: oklch(0.78 0.15 80);
+  --accent-foreground: oklch(0.24 0.05 60);
+  --destructive: oklch(0.55 0.21 26);
+  --destructive-foreground: oklch(0.99 0.005 90);
+  --warning: oklch(0.86 0.14 82);
+  --warning-foreground: oklch(0.32 0.08 60);
+  --success: oklch(0.48 0.13 150);
+  --success-foreground: oklch(0.99 0.005 90);
+  --border: oklch(0.9 0.015 88);
+  --input: oklch(0.88 0.018 88);
+  --ring: oklch(0.34 0.085 158);
+  --ledger-line: transparent;
+  --gradient-hero: linear-gradient(135deg, #0b462b 0%, #14633e 100%);
+  --shadow-card: 0 2px 10px -2px oklch(0.22 0.035 160 / 8%), 0 1px 3px oklch(0.22 0.035 160 / 5%);
+  --shadow-fab: 0 14px 30px -10px oklch(0.34 0.085 158 / 55%);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -133,13 +133,6 @@
 
   body {
     background-color: var(--color-background);
-    background-image: repeating-linear-gradient(
-      to bottom,
-      transparent 0,
-      transparent 31px,
-      var(--ledger-line) 31px,
-      var(--ledger-line) 32px
-    );
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;

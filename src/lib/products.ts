@@ -113,6 +113,46 @@ async function resolveSignedUrls(paths: string[]): Promise<Map<string, string>> 
   return result;
 }
 
+export function getProductImageUrl(path: string | null): string | null {
+  if (!path) return null;
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  const baseUrl = import.meta.env.VITE_SUPABASE_URL || "https://lqjnjbgiuvjxclxllmua.supabase.co";
+  return `${baseUrl}/storage/v1/object/public/${BUCKET}/${path}`;
+}
+
+/**
+ * Resolves signed URLs (for private bucket paths) with public-URL fallback.
+ */
+export async function resolveProductImages<T extends { image_url: string | null }>(
+  rows: T[],
+): Promise<(T & { imageSrc: string | null; thumbSrc: string | null })[]> {
+  const pathsToSign: string[] = [];
+  for (const r of rows) {
+    if (r.image_url && !r.image_url.startsWith("http://") && !r.image_url.startsWith("https://")) {
+      pathsToSign.push(r.image_url, thumbPath(r.image_url));
+    }
+  }
+
+  let signedMap = new Map<string, string>();
+  if (pathsToSign.length > 0) {
+    try {
+      signedMap = await resolveSignedUrls(pathsToSign);
+    } catch {
+      // Fall back to getProductImageUrl below
+    }
+  }
+
+  return rows.map((r) => {
+    if (!r.image_url) return { ...r, imageSrc: null, thumbSrc: null };
+    if (r.image_url.startsWith("http://") || r.image_url.startsWith("https://")) {
+      return { ...r, imageSrc: r.image_url, thumbSrc: r.image_url };
+    }
+    const imageSrc = signedMap.get(r.image_url) ?? getProductImageUrl(r.image_url);
+    const thumbSrc = signedMap.get(thumbPath(r.image_url)) ?? imageSrc;
+    return { ...r, imageSrc, thumbSrc };
+  });
+}
+
 export async function fetchProducts(): Promise<Product[]> {
   const { data, error } = await supabase
     .from("products")
@@ -120,17 +160,13 @@ export async function fetchProducts(): Promise<Product[]> {
     .order("created_at", { ascending: false });
   if (error) throw error;
   const rows = data ?? [];
-  const fullPaths = rows.map((r) => r.image_url).filter((p): p is string => !!p);
-  const allPaths = [...fullPaths, ...fullPaths.map(thumbPath)];
-  const urlByPath = allPaths.length ? await resolveSignedUrls(allPaths) : new Map<string, string>();
 
   return rows.map((r) => {
-    const fullUrl = r.image_url ? (urlByPath.get(r.image_url) ?? null) : null;
-    const thumbUrl = r.image_url ? (urlByPath.get(thumbPath(r.image_url)) ?? fullUrl) : null;
+    const fullUrl = getProductImageUrl(r.image_url);
     return {
       ...r,
       imageSrc: fullUrl,
-      thumbSrc: thumbUrl,
+      thumbSrc: fullUrl,
     };
   });
 }
@@ -141,11 +177,7 @@ export async function fetchProduct(id: string): Promise<Product | null> {
   const { data, error } = await supabase.from("products").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  let imageSrc: string | null = null;
-  if (data.image_url) {
-    const urls = await resolveSignedUrls([data.image_url]);
-    imageSrc = urls.get(data.image_url) ?? null;
-  }
+  const imageSrc = getProductImageUrl(data.image_url);
   return { ...data, imageSrc, thumbSrc: imageSrc };
 }
 

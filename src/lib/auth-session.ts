@@ -69,10 +69,11 @@ export function authenticateAdmin(email: string, pass: string): boolean {
   return email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase() && pass === ADMIN_PASS;
 }
 
-export function setAdminPrivilege(isAdmin: boolean): UserSession | null {
+export function setAdminPrivilege(isAdmin: boolean): UserSession {
   const current = getStoredSession();
-  if (!current) return null;
-  const updated: UserSession = { ...current, isAdmin, role: isAdmin ? "admin" : current.role };
+  const updated: UserSession = current
+    ? { ...current, isAdmin, role: isAdmin ? "admin" : current.role }
+    : { name: "Admin", isAdmin: true, role: "admin" };
   saveSession(updated);
   return updated;
 }

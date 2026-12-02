@@ -404,7 +404,7 @@ function AdminProductsPage() {
                 <option value="">ক্যাটাগরি নির্বাচন করুন</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.icon ? `${c.icon} ` : ""}{c.name}
+                    {c.name}
                   </option>
                 ))}
               </select>

@@ -23,7 +23,9 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { PwaInstallBanner } from "@/components/PwaInstallBanner";
 import { EmployeeLoginGate } from "@/components/auth/EmployeeLoginGate";
+import { BrandLogo } from "@/components/BrandLogo";
 import { Toaster } from "@/components/ui/sonner";
+import { useAuthSession } from "@/lib/auth-session";
 
 function NotFoundComponent() {
   return (
@@ -145,13 +147,26 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const { isReady, isLoggedIn } = useAuthSession();
 
   return (
     <QueryClientProvider client={queryClient}>
-      <PwaInstallBanner />
-      <EmployeeLoginGate />
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      {!isReady ? (
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#0B462B] px-4 text-white">
+          <BrandLogo size="lg" showTagline />
+          <div className="mt-6 h-1 w-28 overflow-hidden rounded-full bg-white/20">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-[#D9A74A]" />
+          </div>
+        </div>
+      ) : !isLoggedIn ? (
+        <EmployeeLoginGate />
+      ) : (
+        <>
+          <PwaInstallBanner />
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+        </>
+      )}
       <Toaster position="top-center" richColors />
     </QueryClientProvider>
   );

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { Lock, ShieldCheck, X, ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ type Props = {
 };
 
 export function AdminLoginDialog({ open, onOpenChange }: Props) {
+  const navigate = useNavigate();
   const { userName } = useAuthSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -56,8 +58,9 @@ export function AdminLoginDialog({ open, onOpenChange }: Props) {
       setAdminPrivilege(true);
       toast.success("অ্যাডমিন হিসেবে সফলভাবে অ্যাক্সেস পেয়েছেন!");
       handleClose();
+      navigate({ to: "/admin" });
 
-      recordActivity(`${userName} accessed admin`).catch((err) => {
+      recordActivity(`${userName || "Admin"} accessed admin`).catch((err) => {
         console.error("Activity logging failed:", err);
       });
     } catch {

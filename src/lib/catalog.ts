@@ -1,4 +1,4 @@
-// Pure listing logic (no network): kol variants, stock status, price chips, filters, pagination.
+// Dynamic Catalog & Variant logic for Brahmaputra Express
 export const LOW_STOCK_LIMIT = 5;
 export const PAGE_SIZE = 50;
 
@@ -9,41 +9,51 @@ export function stockStatus(stock: number): StockStatus {
   return "ok";
 }
 
-export type CatalogItem = {
-  name: string;
-  price: number | string;
-  stock: number;
-  price_no_kol: number | string | null;
-  stock_no_kol: number;
-};
-
-export type VariantKey = "kol" | "no_kol";
 export type Variant = {
-  key: VariantKey;
+  key: string;
   label: string;
   price: number;
   stock: number;
-  stockField: "stock" | "stock_no_kol";
+  id?: string;
+};
+
+export type CatalogItem = {
+  id?: string;
+  name: string;
+  price: number | string;
+  stock: number;
+  price_no_kol?: number | string | null;
+  stock_no_kol?: number;
+  variants?: any[];
 };
 
 /**
- * Returns available variants.
- * A product can have "কোল সহ", "কোল ছাড়া", or both.
- * If price_no_kol is set, "কোল ছাড়া" exists.
- * "কোল সহ" exists if price > 0, or if "কোল ছাড়া" is not set.
+ * Returns available variants dynamically.
+ * Works for any product: Saree, Three-piece (S, M, L, XL), Shoes (39, 40, 41), Bedsheets (Queen, King)
  */
 export function variantsOf(p: CatalogItem): Variant[] {
-  const list: Variant[] = [];
-  const hasNoKol = p.price_no_kol !== null && p.price_no_kol !== "" && Number(p.price_no_kol) > 0;
-  const hasKol = Number(p.price) > 0 || (!hasNoKol && p.price !== null && p.price !== "");
+  // 1. If product has dynamic variants from product_variants table
+  if (p.variants && Array.isArray(p.variants) && p.variants.length > 0) {
+    return p.variants.map((v: any, idx: number) => ({
+      key: v.id || `v-${idx}`,
+      id: v.id,
+      label: v.size_label || `সাইজ ${idx + 1}`,
+      price: Number(v.price || 0),
+      stock: Number(v.stock || 0),
+    }));
+  }
 
-  if (hasKol) {
+  // 2. Legacy fallback if old bedsheet data without variants
+  const list: Variant[] = [];
+  const hasNoKol = p.price_no_kol !== null && p.price_no_kol !== undefined && p.price_no_kol !== "" && Number(p.price_no_kol) > 0;
+  const hasMain = Number(p.price) > 0 || (!hasNoKol && p.price !== null && p.price !== "");
+
+  if (hasMain) {
     list.push({
-      key: "kol",
-      label: "কোল সহ",
+      key: "main",
+      label: hasNoKol ? "কোল সহ" : "স্ট্যান্ডার্ড",
       price: Number(p.price || 0),
       stock: p.stock ?? 0,
-      stockField: "stock",
     });
   }
   if (hasNoKol) {
@@ -52,30 +62,37 @@ export function variantsOf(p: CatalogItem): Variant[] {
       label: "কোল ছাড়া",
       price: Number(p.price_no_kol),
       stock: p.stock_no_kol ?? 0,
-      stockField: "stock_no_kol",
     });
   }
+
   if (list.length === 0) {
     list.push({
-      key: "kol",
-      label: "কোল সহ",
+      key: "std",
+      label: "স্ট্যান্ডার্ড",
       price: Number(p.price || 0),
       stock: p.stock ?? 0,
-      stockField: "stock",
     });
   }
+
   return list;
 }
 
-export const totalStock = (p: CatalogItem) => variantsOf(p).reduce((s, v) => s + v.stock, 0);
-export const stockValue = (p: CatalogItem) =>
-  variantsOf(p).reduce((s, v) => s + v.stock * v.price, 0);
+/** Total stock count across all sizes/variants */
+export const totalStock = (p: CatalogItem): number => {
+  return variantsOf(p).reduce((sum, v) => sum + v.stock, 0);
+};
 
-/** Needs attention when any version is low or out. */
-export const needsRestock = (p: CatalogItem) =>
-  variantsOf(p).some((v) => stockStatus(v.stock) !== "ok");
+/** Total stock monetary value (Stock * Price) across all sizes/variants */
+export const stockValue = (p: CatalogItem): number => {
+  return variantsOf(p).reduce((sum, v) => sum + (v.stock * v.price), 0);
+};
 
-/** Every distinct price (either version), ascending. */
+/** Needs restock if any size/variant is low or out */
+export const needsRestock = (p: CatalogItem): boolean => {
+  return variantsOf(p).some((v) => stockStatus(v.stock) !== "ok");
+};
+
+/** Every distinct price across all products and sizes */
 export function uniquePrices(products: CatalogItem[]): number[] {
   const set = new Set<number>();
   products.forEach((p) => variantsOf(p).forEach((v) => set.add(v.price)));
@@ -83,11 +100,9 @@ export function uniquePrices(products: CatalogItem[]): number[] {
 }
 
 export type StockFilter = "all" | "low" | "out";
-export type VariantFilter = "all" | "kol" | "no_kol";
 export type ListFilters = {
   q: string;
   stock: StockFilter;
-  variant?: VariantFilter;
   price: number | null;
 };
 
@@ -96,14 +111,9 @@ export function filterProducts<T extends CatalogItem>(products: T[], f: ListFilt
   return products.filter((p) => {
     if (q && !p.name.toLowerCase().includes(q)) return false;
     const vs = variantsOf(p);
-    if (f.variant === "kol" && !vs.some((v) => v.key === "kol")) return false;
-    if (f.variant === "no_kol" && !vs.some((v) => v.key === "no_kol")) return false;
-
-    const targetVs = !f.variant || f.variant === "all" ? vs : vs.filter((v) => v.key === f.variant);
-
-    if (f.price !== null && !targetVs.some((v) => v.price === f.price)) return false;
-    if (f.stock === "low") return targetVs.some((v) => stockStatus(v.stock) === "low");
-    if (f.stock === "out") return targetVs.some((v) => stockStatus(v.stock) === "out");
+    if (f.price !== null && !vs.some((v) => v.price === f.price)) return false;
+    if (f.stock === "low") return vs.some((v) => stockStatus(v.stock) === "low");
+    if (f.stock === "out") return vs.some((v) => stockStatus(v.stock) === "out");
     return true;
   });
 }
@@ -112,19 +122,6 @@ export function paginate<T>(items: T[], page: number, size = PAGE_SIZE) {
   const pageCount = Math.max(1, Math.ceil(items.length / size));
   const current = Math.min(Math.max(1, Math.floor(page) || 1), pageCount);
   return { items: items.slice((current - 1) * size, current * size), page: current, pageCount };
-}
-
-/** Page numbers to show, with "gap" markers, e.g. [1, "gap", 4, 5, 6, "gap", 10]. */
-export function pageList(page: number, pageCount: number): (number | "gap")[] {
-  if (pageCount <= 7) return Array.from({ length: pageCount }, (_, i) => i + 1);
-  const out: (number | "gap")[] = [1];
-  const start = Math.max(2, page - 1);
-  const end = Math.min(pageCount - 1, page + 1);
-  if (start > 2) out.push("gap");
-  for (let i = start; i <= end; i++) out.push(i);
-  if (end < pageCount - 1) out.push("gap");
-  out.push(pageCount);
-  return out;
 }
 
 export type PriceBreakdown = {
@@ -144,28 +141,23 @@ export type CatalogSummary = {
   okCount: number;
   lowCount: number;
   outCount: number;
-  kolStock: number;
-  kolValue: number;
-  noKolStock: number;
-  noKolValue: number;
-  priceBreakdown: PriceBreakdown[];
+  sizeBreakdown: { size: string; count: number; stock: number; value: number }[];
 };
 
-/** Computes aggregate stock, value, status counts, variant totals, and per-price breakdown. */
+/** Comprehensive catalog and size breakdown summary */
 export function summarizeCatalog<T extends CatalogItem>(products: T[]): CatalogSummary {
   let okCount = 0;
   let lowCount = 0;
   let outCount = 0;
-  let kolStock = 0;
-  let kolValue = 0;
-  let noKolStock = 0;
-  let noKolValue = 0;
+  let totalStockCount = 0;
+  let totalStockVal = 0;
   let priceSum = 0;
 
-  const byPrice = new Map<number, { designs: Set<number>; stock: number; value: number }>();
+  const sizeMap = new Map<string, { count: number; stock: number; value: number }>();
 
-  products.forEach((p, idx) => {
-    const status = stockStatus(totalStock(p));
+  products.forEach((p) => {
+    const pStock = totalStock(p);
+    const status = stockStatus(pStock);
     if (status === "ok") okCount += 1;
     else if (status === "low") lowCount += 1;
     else outCount += 1;
@@ -175,47 +167,33 @@ export function summarizeCatalog<T extends CatalogItem>(products: T[]): CatalogS
 
     for (const v of vs) {
       const val = v.stock * v.price;
-      if (v.key === "kol") {
-        kolStock += v.stock;
-        kolValue += val;
-      } else {
-        noKolStock += v.stock;
-        noKolValue += val;
-      }
-      let bucket = byPrice.get(v.price);
-      if (!bucket) {
-        bucket = { designs: new Set<number>(), stock: 0, value: 0 };
-        byPrice.set(v.price, bucket);
-      }
-      bucket.designs.add(idx);
-      bucket.stock += v.stock;
-      bucket.value += val;
+      totalStockCount += v.stock;
+      totalStockVal += val;
+
+      const sizeKey = v.label;
+      const existing = sizeMap.get(sizeKey) || { count: 0, stock: 0, value: 0 };
+      existing.count += 1;
+      existing.stock += v.stock;
+      existing.value += val;
+      sizeMap.set(sizeKey, existing);
     }
   });
 
-  const priceBreakdown: PriceBreakdown[] = [...byPrice.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([price, b]) => ({
-      price,
-      designCount: b.designs.size,
-      stock: b.stock,
-      value: b.value,
-    }));
+  const sizeBreakdown = Array.from(sizeMap.entries()).map(([size, stat]) => ({
+    size,
+    ...stat,
+  }));
 
   return {
     count: products.length,
-    totalStock: kolStock + noKolStock,
-    totalValue: kolValue + noKolValue,
+    totalStock: totalStockCount,
+    totalValue: totalStockVal,
     avgPrice: products.length > 0 ? Math.round(priceSum / products.length) : 0,
-    minPrice: priceBreakdown[0]?.price ?? null,
-    maxPrice: priceBreakdown.at(-1)?.price ?? null,
+    minPrice: null,
+    maxPrice: null,
     okCount,
     lowCount,
     outCount,
-    kolStock,
-    kolValue,
-    noKolStock,
-    noKolValue,
-    priceBreakdown,
+    sizeBreakdown,
   };
 }

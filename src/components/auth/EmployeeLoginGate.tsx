@@ -8,6 +8,7 @@ import {
   loginAsAdmin,
   useAuthSession,
 } from "@/lib/auth-session";
+import { BrandLogo } from "@/components/BrandLogo";
 import { toast } from "sonner";
 
 type TabId = "employee" | "admin";
@@ -77,30 +78,25 @@ export function EmployeeLoginGate() {
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/95 text-foreground backdrop-blur-sm p-4 sm:p-6">
-      <div className="w-full max-w-sm rounded-3xl border border-border bg-card text-card-foreground p-6 shadow-2xl sm:p-8">
-        {/* Header */}
-        <div className="text-center">
-          <div className="mx-auto mb-2 flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <ShieldCheck className="size-7" />
+    <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#F7F5EE] text-slate-800 p-4 sm:p-6 overflow-y-auto">
+      <div className="w-full max-w-sm rounded-3xl border border-[#E7E3D8] bg-white overflow-hidden shadow-2xl">
+        {/* Branded Deep Green Header */}
+        <div className="bg-[#0B462B] px-6 py-6 text-center text-white">
+          <div className="flex justify-center">
+            <BrandLogo size="lg" showTagline />
           </div>
-          <h1 className="font-display text-2xl font-bold text-foreground">
-            ব্রহ্মপুত্র Express
-          </h1>
-          <p className="mt-0.5 text-xs text-muted-foreground italic">
-            Style for Life, Comfort for Home.
-          </p>
         </div>
 
+        <div className="p-6 sm:p-7">
         {/* Tabs */}
-        <div className="mt-5 flex gap-1 rounded-xl bg-muted p-1">
+        <div className="flex gap-1 rounded-xl bg-[#F7F5EE] p-1 border border-[#E7E3D8]">
           <button
             type="button"
             onClick={() => setTab("employee")}
-            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
+            className={`flex-1 rounded-lg py-2 text-sm font-semibold transition-colors ${
               tab === "employee"
-                ? "bg-card text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-[#0B462B] text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <User className="inline size-3.5 mr-1" />
@@ -109,10 +105,10 @@ export function EmployeeLoginGate() {
           <button
             type="button"
             onClick={() => setTab("admin")}
-            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
+            className={`flex-1 rounded-lg py-2 text-sm font-semibold transition-colors ${
               tab === "admin"
-                ? "bg-card text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
+                ? "bg-[#0B462B] text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             <Lock className="inline size-3.5 mr-1" />
@@ -255,6 +251,7 @@ export function EmployeeLoginGate() {
             </Button>
           </form>
         )}
+        </div>
       </div>
     </div>
   );

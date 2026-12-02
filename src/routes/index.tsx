@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { fallback, zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
@@ -12,28 +12,31 @@ import {
   AlertTriangle,
   TrendingUp,
   Plus,
-  BarChart3,
+  FileText,
   Settings,
   Home,
   User,
   ShoppingBag,
   PackageOpen,
-  ArrowRight,
-  ShieldCheck,
-  ChevronRight,
-  Sparkles,
+  ArrowLeft,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { BrandLogo } from "@/components/BrandLogo";
+import { LowStockAlertDialog } from "@/components/LowStockAlertDialog";
 import { ProductDialog } from "@/components/products/ProductDialog";
 import { OrderEntryDialog } from "@/components/orders/OrderEntryDialog";
 import { AdminLoginDialog } from "@/components/auth/AdminLoginDialog";
 import { supabase } from "@/integrations/supabase/client";
-import { fetchProducts, formatNumber, formatTaka, productsQueryKey, type Product } from "@/lib/products";
+import {
+  fetchProducts,
+  formatNumber,
+  formatTaka,
+  productsQueryKey,
+  resolveProductImages,
+} from "@/lib/products";
 import { totalStock, needsRestock } from "@/lib/catalog";
-import { useAuthSession, logout } from "@/lib/auth-session";
+import { useAuthSession } from "@/lib/auth-session";
 import { categoriesQueryKey, ordersQueryKey, type Category } from "@/lib/types";
 
 const searchSchema = z.object({
@@ -49,7 +52,8 @@ export const Route = createFileRoute("/")({
       { title: "ব্রহ্মপুত্র Express — স্মার্ট ইনভেন্টরি ও পণ্য" },
       {
         name: "description",
-        content: "ব্রহ্মপুত্র Express — Style for Life, Comfort for Home. স্মার্ট ইনভেন্টরি ম্যানেজমেন্ট।",
+        content:
+          "ব্রহ্মপুত্র Express — Style for Life, Comfort for Home. স্মার্ট ইনভেন্টরি ম্যানেজমেন্ট।",
       },
     ],
   }),
@@ -57,7 +61,7 @@ export const Route = createFileRoute("/")({
 });
 
 export function BrahmaputraHome() {
-  const { session, isAdmin, userName } = useAuthSession();
+  const { isAdmin, userName } = useAuthSession();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/" });
 
@@ -65,6 +69,7 @@ export function BrahmaputraHome() {
   const [productDialogOpen, setProductDialogOpen] = useState(false);
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
+  const [lowStockOpen, setLowStockOpen] = useState(false);
 
   // Queries
   const { data: products = [], isLoading: loadingProducts, refetch } = useQuery({
@@ -72,17 +77,18 @@ export function BrahmaputraHome() {
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("products")
-        .select(`
+        .select(
+          `
           *,
           category:category_id(*),
           variants:product_variants(*)
-        `)
+        `,
+        )
         .order("created_at", { ascending: false });
       if (error) {
-        // Fallback to basic fetch
         return fetchProducts();
       }
-      return data ?? [];
+      return resolveProductImages(data ?? []);
     },
   });
 
@@ -111,9 +117,24 @@ export function BrahmaputraHome() {
 
   // Calculations
   const today = new Date().toISOString().slice(0, 10);
-  const todaySalesCount = orders.filter((o: any) => o.created_at?.slice(0, 10) === today).length;
-  const totalSalesRevenue = orders.reduce((sum: number, o: any) => sum + Number(o.total_amount || 0), 0);
-  const lowStockCount = products.filter(needsRestock).length;
+  const todaySalesCount = orders.filter(
+    (o: any) => o.created_at?.slice(0, 10) === today,
+  ).length;
+  const totalSalesRevenue = orders.reduce(
+    (sum: number, o: any) => sum + Number(o.total_amount || 0),
+    0,
+  );
+  const lowStockProducts = useMemo(
+    () => products.filter(needsRestock),
+    [products],
+  );
+  const lowStockCount = lowStockProducts.length;
+
+  // Pick a featured product image for the home hero banner if available
+  const heroImageSrc = useMemo(() => {
+    const withImage = products.find((p: any) => p.imageSrc || p.thumbSrc);
+    return withImage ? (withImage.imageSrc ?? withImage.thumbSrc) : null;
+  }, [products]);
 
   // Filter products by search & category
   const query = search.q.trim().toLowerCase();
@@ -131,251 +152,332 @@ export function BrahmaputraHome() {
     });
   }, [products, query, selectedCat]);
 
+  const openProductsTab = () => {
+    setActiveTab("products");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-[#f6f9f7] text-slate-800 pb-24 shadow-2xl relative font-sans">
-      {/* 1. Top App Bar - Deep Green as in mockup */}
-      <header className="sticky top-0 z-30 bg-[#0d4a2d] px-4 py-3.5 text-white shadow-md">
+    <div className="mx-auto min-h-screen max-w-md bg-[#F7F5EE] text-slate-800 pb-24 shadow-2xl relative font-sans">
+      {/* 1. Top App Bar - Deep Forest Green matching mockup */}
+      <header className="sticky top-0 z-30 bg-[#0B462B] px-4 py-3 text-white shadow-md">
         <div className="flex items-center justify-between">
+          {activeTab === "products" ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab("home")}
+              className="rounded-full p-1.5 hover:bg-white/10 transition"
+              aria-label="হোমে ফিরে যান"
+            >
+              <ArrowLeft className="size-5 text-white" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rounded-full p-1.5 hover:bg-white/10 transition"
+              onClick={() => {
+                if (isAdmin) navigate({ to: "/admin" });
+                else setAdminLoginOpen(true);
+              }}
+              title={isAdmin ? "অ্যাডমিন প্যানেল" : "মেনু"}
+              aria-label="মেনু"
+            >
+              <Menu className="size-6 text-emerald-100" />
+            </button>
+          )}
+
+          {activeTab === "products" ? (
+            <h1 className="font-display text-lg font-bold tracking-tight text-white">
+              পণ্য তালিকা
+            </h1>
+          ) : (
+            <BrandLogo size="md" />
+          )}
+
+          {/* Bell with Low Stock Count */}
           <button
             type="button"
-            className="rounded-full p-1.5 hover:bg-white/10 transition"
-            onClick={() => {
-              if (isAdmin) navigate({ to: "/admin" });
-              else setAdminLoginOpen(true);
-            }}
-            title={isAdmin ? "অ্যাডমিন প্যানেল" : "মেনু"}
-          >
-            <Menu className="size-6 text-emerald-100" />
-          </button>
-
-          {/* Logo */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xl">🌿</span>
-            <div className="text-center">
-              <h1 className="font-display text-xl font-bold tracking-tight text-white flex items-center gap-1">
-                <span>ব্রহ্মপুত্র</span>
-                <span className="text-xs uppercase bg-[#d97706] text-white px-1.5 py-0.2 rounded font-sans font-bold">
-                  Express
-                </span>
-              </h1>
-              <p className="text-[9px] text-emerald-200 tracking-wider">
-                Style for Life, Comfort for Home.
-              </p>
-            </div>
-          </div>
-
-          {/* Bell / Status */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("products")}
+            onClick={() => setLowStockOpen(true)}
             className="relative rounded-full p-1.5 hover:bg-white/10 transition"
+            aria-label="কম স্টকের সতর্কতা"
           >
             <Bell className="size-5 text-emerald-100" />
             {lowStockCount > 0 && (
-              <span className="absolute top-1 right-1 flex size-2.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
-                <span className="relative inline-flex size-2.5 rounded-full bg-amber-500" />
+              <span className="absolute -top-0.5 -right-0.5 flex min-w-4 h-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white shadow">
+                {formatNumber(lowStockCount)}
               </span>
             )}
           </button>
         </div>
       </header>
 
-      {/* 2. Welcome Profile Greeting */}
-      <div className="bg-[#0d4a2d] px-4 pb-5 pt-1 text-white rounded-b-3xl shadow-sm">
-        <div className="flex items-center justify-between bg-white/10 backdrop-blur-md rounded-2xl p-3 border border-white/15">
-          <div className="flex items-center gap-3">
-            <div className="size-11 rounded-full bg-[#1b6b44] border-2 border-emerald-300/40 flex items-center justify-center text-xl overflow-hidden shadow-inner">
-              🪴
+      {activeTab === "home" ? (
+        /* ==================== SCREEN 1: HOME DASHBOARD ==================== */
+        <div className="p-4 space-y-4">
+          {/* Welcome Profile Greeting Row (on warm cream background as in mockup) */}
+          <section className="flex items-center justify-between px-1 pt-0.5">
+            <div className="flex items-center gap-3">
+              <div className="size-12 rounded-full bg-[#E6ECE6] border-2 border-[#0B462B]/20 flex items-center justify-center overflow-hidden shadow-xs">
+                <span className="text-2xl" aria-hidden="true">
+                  🌿
+                </span>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500 leading-tight">স্বাগতম,</p>
+                <h2 className="text-lg font-bold text-slate-900 leading-tight">
+                  {userName || (isAdmin ? "Admin" : "ব্যবহারকারী")}
+                </h2>
+                <p className="text-[11px] text-slate-500">Today&apos;s Overview</p>
+              </div>
             </div>
+
             <div>
-              <p className="text-xs text-emerald-200">স্বাগতম,</p>
-              <h2 className="text-base font-bold text-white leading-tight">
-                {userName || "ব্যবহারকারী"} {isAdmin && <span className="text-xs text-amber-300 font-semibold">(Admin)</span>}
-              </h2>
-              <p className="text-[10px] text-emerald-300/80">Today's Overview</p>
+              {isAdmin ? (
+                <Button
+                  asChild
+                  size="sm"
+                  className="h-8 text-xs bg-[#0B462B] hover:bg-[#135D3A] text-white rounded-full px-3.5 shadow-xs"
+                >
+                  <Link to="/admin">ড্যাশবোর্ড</Link>
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAdminLoginOpen(true)}
+                  className="h-8 text-xs border-[#0B462B]/30 bg-white text-[#0B462B] hover:bg-emerald-50 rounded-full px-3"
+                >
+                  অ্যাডমিন লগইন
+                </Button>
+              )}
             </div>
-          </div>
+          </section>
 
-          <div className="text-right">
-            {isAdmin ? (
-              <Button
-                asChild
-                size="sm"
-                className="h-7 text-xs bg-emerald-500 hover:bg-emerald-600 text-white rounded-full px-3 shadow"
-              >
-                <Link to="/admin">ড্যাশবোর্ড</Link>
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setAdminLoginOpen(true)}
-                className="h-7 text-xs border-emerald-300/30 bg-transparent text-white hover:bg-white/15 rounded-full px-2.5"
-              >
-                অ্যাডমিন লগইন
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="p-4 space-y-4">
-        {/* 3. Four Metric Stats Grid (Matching mockup exact layout) */}
-        <section className="grid grid-cols-2 gap-2.5">
-          {/* Card 1: মোট পণ্য */}
-          <div className="bg-white rounded-2xl p-3 shadow-xs border border-emerald-950/5 flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">মোট পণ্য</p>
-              <p className="text-xl font-bold text-slate-800 mt-0.5">
-                {formatNumber(products.length)}
-              </p>
-            </div>
-            <div className="size-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Package className="size-5" />
-            </div>
-          </div>
-
-          {/* Card 2: আজকের বিক্রি */}
-          <div className="bg-white rounded-2xl p-3 shadow-xs border border-emerald-950/5 flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">আজকের বিক্রি</p>
-              <p className="text-xl font-bold text-slate-800 mt-0.5">
-                {formatNumber(todaySalesCount)}
-              </p>
-            </div>
-            <div className="size-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <ShoppingCart className="size-5" />
-            </div>
-          </div>
-
-          {/* Card 3: কম স্টক */}
-          <div className="bg-white rounded-2xl p-3 shadow-xs border border-emerald-950/5 flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">কম স্টক</p>
-              <p className="text-xl font-bold text-rose-600 mt-0.5">
-                {formatNumber(lowStockCount)}
-              </p>
-            </div>
-            <div className="size-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
-              <AlertTriangle className="size-5" />
-            </div>
-          </div>
-
-          {/* Card 4: মোট বিক্রি */}
-          <div className="bg-white rounded-2xl p-3 shadow-xs border border-emerald-950/5 flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">মোট বিক্রি</p>
-              <p className="text-base font-bold text-emerald-700 mt-0.5 truncate max-w-[90px]">
-                {formatTaka(totalSalesRevenue)}
-              </p>
-            </div>
-            <div className="size-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
-              <TrendingUp className="size-5" />
-            </div>
-          </div>
-        </section>
-
-        {/* 4. দ্রুত অ্যাক্সেস (Quick Actions - 4 Tiles as in Mockup) */}
-        <section className="space-y-2">
-          <h3 className="text-xs font-bold text-slate-700 tracking-wide uppercase px-1">
-            দ্রুত অ্যাক্সেস
-          </h3>
-          <div className="grid grid-cols-4 gap-2">
+          {/* 2x2 Metric Stats Grid (Icon on left, text on right — exact mockup layout) */}
+          <section className="grid grid-cols-2 gap-3">
+            {/* Card 1: মোট পণ্য */}
             <button
               type="button"
-              onClick={() => setActiveTab("products")}
-              className="flex flex-col items-center justify-center gap-1.5 p-2.5 bg-white rounded-2xl border border-emerald-950/5 shadow-xs hover:border-emerald-300 transition text-center"
+              onClick={openProductsTab}
+              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
             >
-              <div className="size-9 rounded-xl bg-[#0d4a2d] text-white flex items-center justify-center shadow-xs">
-                <Package className="size-4" />
+              <div className="size-11 shrink-0 rounded-xl bg-[#FDF4E3] text-[#B87A1E] flex items-center justify-center">
+                <Package className="size-6" />
               </div>
-              <span className="text-[11px] font-semibold text-slate-700">পণ্য দেখুন</span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-slate-500 truncate">
+                  মোট পণ্য
+                </p>
+                <p className="text-xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">
+                  {formatNumber(products.length)}
+                </p>
+              </div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (isAdmin) setProductDialogOpen(true);
-                else setAdminLoginOpen(true);
-              }}
-              className="flex flex-col items-center justify-center gap-1.5 p-2.5 bg-white rounded-2xl border border-emerald-950/5 shadow-xs hover:border-emerald-300 transition text-center"
-            >
-              <div className="size-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
-                <Plus className="size-4" />
-              </div>
-              <span className="text-[11px] font-semibold text-slate-700">নতুন পণ্য</span>
-            </button>
-
+            {/* Card 2: আজকের বিক্রি */}
             <button
               type="button"
               onClick={() => {
                 if (isAdmin) navigate({ to: "/admin/orders" });
                 else setOrderDialogOpen(true);
               }}
-              className="flex flex-col items-center justify-center gap-1.5 p-2.5 bg-white rounded-2xl border border-emerald-950/5 shadow-xs hover:border-emerald-300 transition text-center"
+              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
             >
-              <div className="size-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-xs">
-                <BarChart3 className="size-4" />
+              <div className="size-11 shrink-0 rounded-xl bg-[#EAF4EE] text-[#0B462B] flex items-center justify-center">
+                <ShoppingCart className="size-6" />
               </div>
-              <span className="text-[11px] font-semibold text-slate-700">বিক্রির রিপোর্ট</span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-slate-500 truncate">
+                  আজকের বিক্রি
+                </p>
+                <p className="text-xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">
+                  {formatNumber(todaySalesCount)}
+                </p>
+              </div>
             </button>
 
+            {/* Card 3: কম স্টক */}
+            <button
+              type="button"
+              onClick={() => setLowStockOpen(true)}
+              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-rose-300 transition"
+            >
+              <div className="size-11 shrink-0 rounded-xl bg-[#FEECEB] text-[#DC2626] flex items-center justify-center">
+                <AlertTriangle className="size-6" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-slate-500 truncate">
+                  কম স্টক
+                </p>
+                <p className="text-xl font-bold text-[#DC2626] tabular-nums leading-tight mt-0.5">
+                  {formatNumber(lowStockCount)}
+                </p>
+              </div>
+            </button>
+
+            {/* Card 4: মোট বিক্রি */}
             <button
               type="button"
               onClick={() => {
-                if (isAdmin) navigate({ to: "/admin" });
-                else setAdminLoginOpen(true);
+                if (isAdmin) navigate({ to: "/admin/orders" });
+                else setOrderDialogOpen(true);
               }}
-              className="flex flex-col items-center justify-center gap-1.5 p-2.5 bg-white rounded-2xl border border-emerald-950/5 shadow-xs hover:border-emerald-300 transition text-center"
+              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
             >
-              <div className="size-9 rounded-xl bg-slate-700 text-white flex items-center justify-center shadow-xs">
-                <Settings className="size-4" />
+              <div className="size-11 shrink-0 rounded-xl bg-[#EAF4EE] text-[#16794B] flex items-center justify-center">
+                <TrendingUp className="size-6" />
               </div>
-              <span className="text-[11px] font-semibold text-slate-700">সেটিংস</span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-slate-500 truncate">
+                  মোট বিক্রি
+                </p>
+                <p className="text-base font-bold text-slate-900 tabular-nums truncate leading-tight mt-0.5">
+                  {formatTaka(totalSalesRevenue)}
+                </p>
+              </div>
             </button>
-          </div>
-        </section>
+          </section>
 
-        {/* 5. Promotional Hero Banner (As in Mockup) */}
-        <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0d4a2d] to-[#166534] p-4 text-white shadow-md">
-          <div className="relative z-10 max-w-[65%] space-y-1.5">
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-[#d97706] text-white px-2 py-0.5 rounded-full">
-              <Sparkles className="size-3" /> Brahmaputra Express
-            </span>
-            <h3 className="font-display text-lg font-bold leading-tight">
-              আরও সুন্দর আপনার ঘর
+          {/* দ্রুত অ্যাক্সেস (Quick Access — 4 Tiles) */}
+          <section className="space-y-2.5 pt-1">
+            <h3 className="text-sm font-bold text-slate-800 px-0.5">
+              দ্রুত অ্যাক্সেস
             </h3>
-            <p className="text-[11px] text-emerald-100/90 leading-snug">
-              প্রিমিয়াম বেডশিট, শাড়ি ও আধুনিক লেডিস কালেকশন
-            </p>
-          </div>
-          <div className="absolute -right-4 -bottom-4 size-32 opacity-30 text-8xl flex items-center justify-center pointer-events-none">
-            🌺
-          </div>
-        </section>
+            <div className="grid grid-cols-4 gap-2.5">
+              <button
+                type="button"
+                onClick={openProductsTab}
+                className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+              >
+                <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                  <Package className="size-5" />
+                </div>
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  পণ্য দেখুন
+                </span>
+              </button>
 
-        {/* 6. Product List Section Header & Search */}
-        <section className="space-y-3 pt-1">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold text-slate-800 flex items-center gap-1.5">
-              <span>পণ্য তালিকা</span>
-              <span className="text-xs font-normal text-slate-500">
-                ({formatNumber(filteredProducts.length)}টি)
+              <button
+                type="button"
+                onClick={() => {
+                  if (isAdmin) setProductDialogOpen(true);
+                  else setAdminLoginOpen(true);
+                }}
+                className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+              >
+                <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                  <Plus className="size-5 stroke-[2.5]" />
+                </div>
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  নতুন পণ্য
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isAdmin) navigate({ to: "/admin/orders" });
+                  else setOrderDialogOpen(true);
+                }}
+                className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+              >
+                <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                  <FileText className="size-5" />
+                </div>
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  বিক্রির রিপোর্ট
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (isAdmin) navigate({ to: "/admin" });
+                  else setAdminLoginOpen(true);
+                }}
+                className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+              >
+                <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                  <Settings className="size-5" />
+                </div>
+                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                  সেটিংস
+                </span>
+              </button>
+            </div>
+          </section>
+
+          {/* Promotional Hero Banner matching mockup ("আরও সুন্দর আপনার ঘর" + "Brahmaputra Express") */}
+          <section
+            onClick={openProductsTab}
+            className="relative h-36 cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-r from-[#173E2B] via-[#0B462B] to-[#1D6342] text-white shadow-md border border-[#0B462B]/20"
+          >
+            {heroImageSrc && (
+              <img
+                src={heroImageSrc}
+                alt="ব্রহ্মপুত্র Express কালেকশন"
+                className="absolute inset-y-0 left-0 h-full w-3/5 object-cover opacity-85"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-r from-black/15 via-[#0B462B]/75 to-[#0B462B]" />
+            <div className="relative z-10 flex h-full flex-col items-end justify-center px-5 text-right">
+              <h3 className="font-display text-xl font-bold leading-snug text-white drop-shadow">
+                আরও সুন্দর
+                <br />
+                আপনার ঘর
+              </h3>
+              <span className="mt-2 inline-flex items-center rounded-full bg-[#C69749] px-3 py-1 text-[11px] font-bold text-[#1B1914] shadow">
+                Brahmaputra Express
               </span>
-            </h3>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 text-xs font-medium text-emerald-800 border-emerald-300 bg-emerald-50/50 hover:bg-emerald-100"
-              onClick={() => setOrderDialogOpen(true)}
-            >
-              <ShoppingBag className="size-3.5 mr-1 text-emerald-700" />
-              অর্ডার নিন
-            </Button>
-          </div>
+            </div>
+          </section>
 
-          {/* Search bar matching mockup */}
+          {/* Quick Preview of Latest Products + Order CTA */}
+          <section className="space-y-2.5 pt-1">
+            <div className="flex items-center justify-between px-0.5">
+              <h3 className="text-sm font-bold text-slate-800">সাম্প্রতিক পণ্য</h3>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px] font-semibold text-[#0B462B] border-[#0B462B]/30 bg-white hover:bg-emerald-50 rounded-full px-2.5"
+                  onClick={() => setOrderDialogOpen(true)}
+                >
+                  <ShoppingBag className="size-3 mr-1" />
+                  অর্ডার নিন
+                </Button>
+                <button
+                  type="button"
+                  onClick={openProductsTab}
+                  className="text-xs font-bold text-[#0B462B] hover:underline"
+                >
+                  সব দেখুন →
+                </button>
+              </div>
+            </div>
+
+            {loadingProducts ? (
+              <div className="grid grid-cols-2 gap-3">
+                {[1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="h-48 rounded-2xl bg-white/70 animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                {products.slice(0, 4).map((p: any) => (
+                  <ProductGridCard key={p.id} product={p} />
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      ) : (
+        /* ==================== SCREEN 2: PRODUCT LIST (পণ্য তালিকা) ==================== */
+        <div className="p-4 space-y-3.5">
+          {/* Search bar */}
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input
@@ -387,12 +489,12 @@ export function BrahmaputraHome() {
                 })
               }
               placeholder="পণ্য খুঁজুন..."
-              className="h-11 rounded-2xl bg-white pl-10 pr-4 text-sm border-slate-200 shadow-xs focus-visible:ring-[#0d4a2d]"
+              className="h-11 rounded-xl bg-white pl-10 pr-4 text-sm border-[#E5E1D5] shadow-2xs focus-visible:ring-[#0B462B]"
             />
           </div>
 
-          {/* Category Chips (সব, বেডশিট, কুইল্ট, নারী পোশাক ইত্যাদি) */}
-          <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+          {/* Category Filter Pills (সব, বেডশিট, কুইল্ট, নারী পোষাক...) */}
+          <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
             <button
               type="button"
               onClick={() =>
@@ -401,10 +503,10 @@ export function BrahmaputraHome() {
                   replace: true,
                 })
               }
-              className={`rounded-full px-3.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                 selectedCat === "all"
-                  ? "bg-[#0d4a2d] text-white shadow-xs"
-                  : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300"
+                  ? "bg-[#0B462B] text-white shadow-xs"
+                  : "bg-white text-slate-600 border border-[#E5E1D5] hover:border-slate-300"
               }`}
             >
               সব
@@ -419,119 +521,62 @@ export function BrahmaputraHome() {
                     replace: true,
                   })
                 }
-                className={`rounded-full px-3.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`rounded-full px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                   selectedCat === c.slug
-                    ? "bg-[#0d4a2d] text-white shadow-xs"
-                    : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300"
+                    ? "bg-[#0B462B] text-white shadow-xs"
+                    : "bg-white text-slate-600 border border-[#E5E1D5] hover:border-slate-300"
                 }`}
               >
-                {c.icon ? `${c.icon} ` : ""}{c.name}
+                {c.name}
               </button>
             ))}
           </div>
 
-          {/* 7. Product Grid - 2 Columns exactly like mockup */}
+          {/* 2-Column Product Grid */}
           {loadingProducts ? (
             <div className="grid grid-cols-2 gap-3">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-60 rounded-2xl bg-slate-200 animate-pulse" />
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <div
+                  key={i}
+                  className="h-56 rounded-2xl bg-white/70 animate-pulse"
+                />
               ))}
             </div>
           ) : filteredProducts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500 bg-white rounded-2xl border border-dashed p-6">
+            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500 bg-white rounded-2xl border border-dashed border-[#D6D1C2] p-6">
               <PackageOpen className="size-12 text-slate-300 mb-2" />
-              <p className="font-semibold text-slate-700">কোনো পণ্য পাওয়া যায়নি</p>
-              <p className="text-xs text-slate-400 mt-1">অন্য ক্যাটাগরি বা নামে অনুসন্ধান করুন</p>
+              <p className="font-semibold text-slate-700">
+                কোনো পণ্য পাওয়া যায়নি
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                অন্য ক্যাটাগরি বা নামে অনুসন্ধান করুন
+              </p>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              {filteredProducts.map((p: any) => {
-                const stockCount = totalStock(p);
-                const hasVariants = p.variants && p.variants.length > 0;
-                const firstVar = hasVariants ? p.variants[0] : null;
-                const displayPrice = firstVar ? firstVar.price : p.price;
-                const sizeLabel = firstVar ? `(${firstVar.size_label})` : p.category?.name ? `(${p.category.name})` : "";
-
-                return (
-                  <Link
-                    key={p.id}
-                    to="/products/$id"
-                    params={{ id: p.id }}
-                    className="group bg-white rounded-2xl overflow-hidden border border-slate-100 shadow-xs hover:shadow-md transition flex flex-col justify-between"
-                  >
-                    {/* Image */}
-                    <div className="relative aspect-square w-full bg-slate-100 overflow-hidden">
-                      {p.image_url ? (
-                        <img
-                          src={
-                            p.image_url.startsWith("http")
-                              ? p.image_url
-                              : `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/product-images/${p.image_url}`
-                          }
-                          alt={p.name}
-                          className="size-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          loading="lazy"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = "none";
-                          }}
-                        />
-                      ) : (
-                        <div className="size-full flex items-center justify-center text-4xl">
-                          🛍️
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Details */}
-                    <div className="p-2.5 flex-1 flex flex-col justify-between space-y-1.5">
-                      <div>
-                        <h4 className="font-bold text-xs text-slate-800 line-clamp-1 leading-tight group-hover:text-[#0d4a2d] transition">
-                          {p.name}
-                        </h4>
-                        {sizeLabel && (
-                          <p className="text-[10px] text-slate-400 line-clamp-1">
-                            {sizeLabel}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Price and Stock Badge matching mockup */}
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="font-display font-bold text-sm text-[#0d4a2d]">
-                          {formatTaka(Number(displayPrice || 0))}
-                        </span>
-
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                            stockCount <= 0
-                              ? "bg-rose-100 text-rose-700"
-                              : stockCount <= 5
-                              ? "bg-amber-100 text-amber-700"
-                              : "bg-[#0d4a2d] text-white"
-                          }`}
-                        >
-                          স্টক: {formatNumber(stockCount)}
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                );
-              })}
+              {filteredProducts.map((p: any) => (
+                <ProductGridCard key={p.id} product={p} />
+              ))}
             </div>
           )}
-        </section>
-      </div>
+        </div>
+      )}
 
-      {/* 8. Bottom App Navigation Bar (Matching mockup exactly) */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 max-w-md mx-auto bg-white border-t border-slate-200/80 px-4 py-2 flex items-center justify-between shadow-lg">
+      {/* 5-Tab Bottom Navigation Bar matching Phone 1 mockup */}
+      <nav
+        aria-label="প্রধান নেভিগেশন"
+        className="fixed inset-x-0 bottom-0 z-40 max-w-md mx-auto bg-white border-t border-[#E5E1D5] px-3 py-2 grid grid-cols-5 items-center shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
+      >
         <button
           type="button"
           onClick={() => {
             setActiveTab("home");
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
-          className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold transition ${
-            activeTab === "home" ? "text-[#0d4a2d]" : "text-slate-400 hover:text-slate-600"
+          className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold transition ${
+            activeTab === "home"
+              ? "text-[#0B462B]"
+              : "text-slate-400 hover:text-slate-600"
           }`}
         >
           <Home className="size-5" />
@@ -540,35 +585,36 @@ export function BrahmaputraHome() {
 
         <button
           type="button"
-          onClick={() => {
-            setActiveTab("products");
-            window.scrollTo({ top: 520, behavior: "smooth" });
-          }}
-          className="flex flex-col items-center gap-0.5 text-[10px] font-semibold text-slate-400 hover:text-slate-600 transition"
+          onClick={openProductsTab}
+          className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold transition ${
+            activeTab === "products"
+              ? "text-[#0B462B]"
+              : "text-slate-400 hover:text-slate-600"
+          }`}
         >
           <Package className="size-5" />
           <span>পণ্য</span>
         </button>
 
-        {/* Center Floating Action for Quick Order */}
         <button
           type="button"
           onClick={() => setOrderDialogOpen(true)}
-          className="-mt-5 flex size-12 flex-col items-center justify-center rounded-full bg-[#0d4a2d] text-white shadow-lg border-4 border-[#f6f9f7] hover:scale-105 active:scale-95 transition"
+          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
         >
-          <ShoppingCart className="size-5" />
+          <TrendingUp className="size-5" />
+          <span>বিক্রি</span>
         </button>
 
         <button
           type="button"
           onClick={() => {
             if (isAdmin) navigate({ to: "/admin/orders" });
-            else setOrderDialogOpen(true);
+            else setAdminLoginOpen(true);
           }}
-          className="flex flex-col items-center gap-0.5 text-[10px] font-semibold text-slate-400 hover:text-slate-600 transition"
+          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
         >
-          <BarChart3 className="size-5" />
-          <span>বিক্রি</span>
+          <FileText className="size-5" />
+          <span>রিপোর্ট</span>
         </button>
 
         <button
@@ -577,18 +623,107 @@ export function BrahmaputraHome() {
             if (isAdmin) navigate({ to: "/admin" });
             else setAdminLoginOpen(true);
           }}
-          className="flex flex-col items-center gap-0.5 text-[10px] font-semibold text-slate-400 hover:text-slate-600 transition"
+          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
         >
           <User className="size-5" />
-          <span>{isAdmin ? "অ্যাডমিন" : "লগইন"}</span>
+          <span>{isAdmin ? "প্রোফাইল" : "লগইন"}</span>
         </button>
       </nav>
 
       {/* Dialogs */}
-      <OrderEntryDialog open={orderDialogOpen} onOpenChange={setOrderDialogOpen} />
-      <ProductDialog open={productDialogOpen} onOpenChange={setProductDialogOpen} product={null} onSaved={refetch} />
-      <AdminLoginDialog open={adminLoginOpen} onOpenChange={setAdminLoginOpen} />
+      <LowStockAlertDialog
+        open={lowStockOpen}
+        onOpenChange={setLowStockOpen}
+        lowStockProducts={lowStockProducts}
+        isAdmin={isAdmin}
+        onRequireAdmin={() => setAdminLoginOpen(true)}
+      />
+      <OrderEntryDialog
+        open={orderDialogOpen}
+        onOpenChange={setOrderDialogOpen}
+      />
+      <ProductDialog
+        open={productDialogOpen}
+        onOpenChange={setProductDialogOpen}
+        product={null}
+        onSaved={refetch}
+      />
+      <AdminLoginDialog
+        open={adminLoginOpen}
+        onOpenChange={setAdminLoginOpen}
+      />
     </div>
   );
 }
+
+function ProductGridCard({ product: p }: { product: any }) {
+  const stockCount = totalStock(p);
+  const hasVariants = p.variants && p.variants.length > 0;
+  const firstVar = hasVariants ? p.variants[0] : null;
+  const displayPrice = firstVar ? firstVar.price : p.price;
+  const sizeLabel = firstVar
+    ? `(${firstVar.size_label})`
+    : p.category?.name
+      ? `(${p.category.name})`
+      : "";
+  const imgSrc = p.thumbSrc ?? p.imageSrc;
+
+  return (
+    <Link
+      to="/products/$id"
+      params={{ id: p.id }}
+      className="group bg-white rounded-2xl overflow-hidden border border-[#EAE6DA] shadow-card hover:shadow-md transition flex flex-col justify-between"
+    >
+      {/* Image */}
+      <div className="relative aspect-[4/3] w-full bg-[#F2EFE6] overflow-hidden">
+        {imgSrc ? (
+          <img
+            src={imgSrc}
+            alt={p.name}
+            className="size-full object-cover group-hover:scale-105 transition-transform duration-300"
+            loading="lazy"
+          />
+        ) : (
+          <div className="size-full flex items-center justify-center text-4xl">
+            🛍️
+          </div>
+        )}
+      </div>
+
+      {/* Details */}
+      <div className="p-2.5 flex-1 flex flex-col justify-between space-y-1.5">
+        <div>
+          <h4 className="font-bold text-xs text-slate-800 line-clamp-1 leading-tight group-hover:text-[#0B462B] transition">
+            {p.name}
+          </h4>
+          {sizeLabel && (
+            <p className="text-[11px] text-slate-500 line-clamp-1">
+              {sizeLabel}
+            </p>
+          )}
+        </div>
+
+        {/* Price and Stock Badge matching mockup */}
+        <div className="flex items-center justify-between gap-1 pt-0.5">
+          <span className="font-display font-bold text-sm text-slate-900 tabular-nums">
+            {formatTaka(Number(displayPrice || 0))}
+          </span>
+
+          <span
+            className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
+              stockCount <= 0
+                ? "bg-[#DC2626] text-white"
+                : stockCount <= 5
+                  ? "bg-amber-500 text-white"
+                  : "bg-[#16794B] text-white"
+            }`}
+          >
+            স্টক: {formatNumber(stockCount)}
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
 export default BrahmaputraHome;
