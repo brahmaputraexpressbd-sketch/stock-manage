@@ -16,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuthSession } from "@/lib/auth-session";
 import { productsQueryKey, formatTaka } from "@/lib/products";
 import { ordersQueryKey } from "@/lib/types";
+import { ProductSearchPicker } from "./ProductSearchPicker";
 
 type Props = {
   open: boolean;
@@ -25,6 +26,7 @@ type Props = {
 
 type OrderItemRow = {
   productId: string;
+  product?: any;
   variantId: string;
   quantity: number;
   unitPrice: number;
@@ -45,17 +47,20 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
   // Selected items
   const [items, setItems] = useState<OrderItemRow[]>([]);
 
-  // Fetch all products with variants
+  // Fetch only a small initial batch; full catalog is searched/paginated via ProductSearchPicker
   const { data: products = [] } = useQuery({
-    queryKey: productsQueryKey,
+    queryKey: ["order-initial-products"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("products")
-        .select(`
+        .select(
+          `
           *,
           variants:product_variants(*)
-        `)
-        .order("name", { ascending: true });
+        `,
+        )
+        .order("name", { ascending: true })
+        .limit(20);
       if (error) throw error;
       return (data ?? []) as any[];
     },
@@ -69,6 +74,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
       setItems([
         {
           productId: preselectedProduct.id,
+          product: preselectedProduct,
           variantId: defaultVariant?.id || "",
           quantity: 1,
           unitPrice: Number(defaultVariant?.price || preselectedProduct.price || 0),
@@ -86,6 +92,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
       ...prev,
       {
         productId: firstProd?.id || "",
+        product: firstProd,
         variantId: firstVar?.id || "",
         quantity: 1,
         unitPrice: Number(firstVar?.price || firstProd?.price || 0),
@@ -240,7 +247,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
         onOpenChange(o);
       }}
     >
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-md rounded-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto overflow-x-hidden sm:max-w-md rounded-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-display text-xl text-primary">
             <ShoppingBag className="size-5" />
@@ -331,45 +338,37 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
             ) : (
               <div className="space-y-2.5">
                 {items.map((item, idx) => {
-                  const selProd = products.find((p) => p.id === item.productId);
+                  const selProd = item.product || products.find((p) => p.id === item.productId);
                   const availableVariants = selProd?.variants || [];
 
                   return (
                     <div key={idx} className="p-2.5 border rounded-xl bg-card space-y-2">
-                      <div className="flex gap-2">
-                        {/* Select Product */}
-                        <select
-                          className="flex-1 h-9 px-2 text-xs rounded-md border border-input bg-background"
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {/* Searchable & Scroll-Paginated Product Picker */}
+                        <ProductSearchPicker
                           value={item.productId}
-                          onChange={(e) => {
-                            const newPId = e.target.value;
-                            const newP = products.find((p) => p.id === newPId);
+                          selectedProduct={selProd}
+                          onSelect={(newP) => {
                             const firstV = newP?.variants?.[0];
                             updateItemRow(idx, {
-                              productId: newPId,
+                              productId: newP.id,
+                              product: newP,
                               variantId: firstV?.id || "",
                               unitPrice: Number(firstV?.price || newP?.price || 0),
                             });
                           }}
-                        >
-                          <option value="">পণ্য নির্বাচন করুন</option>
-                          {products.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
+                        />
 
                         {/* Select Variant/Size */}
                         <select
-                          className="w-32 h-9 px-2 text-xs rounded-md border border-input bg-background"
+                          className="w-28 shrink-0 h-9 px-2 text-xs rounded-lg border border-input bg-white"
                           value={item.variantId}
                           onChange={(e) => {
                             const newVId = e.target.value;
                             const vObj = availableVariants.find((v: any) => v.id === newVId);
                             updateItemRow(idx, {
                               variantId: newVId,
-                              unitPrice: Number(vObj?.price || 0),
+                              unitPrice: Number(vObj?.price || selProd?.price || 0),
                             });
                           }}
                         >
@@ -385,7 +384,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-9 w-9 text-destructive shrink-0"
+                          className="h-9 w-8 text-destructive shrink-0"
                           onClick={() => removeItemRow(idx)}
                         >
                           <Trash2 className="size-4" />
