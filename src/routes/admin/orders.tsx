@@ -85,7 +85,7 @@ function AdminOrdersPage() {
         .eq("id", order.id);
       if (orderErr) throw orderErr;
 
-      // 2. Restore stock back to product_variants or products
+      // 2. Restore stock back to product_variants or products, and keep products.stock synced
       if (order.items && order.items.length > 0) {
         for (const item of order.items) {
           if (item.variant_id) {
@@ -95,10 +95,27 @@ function AdminOrdersPage() {
               .eq("id", item.variant_id)
               .single();
             if (vData) {
-              await (supabase as any)
+              const { error: varErr } = await (supabase as any)
                 .from("product_variants")
                 .update({ stock: Number(vData.stock || 0) + Number(item.quantity || 0) })
                 .eq("id", item.variant_id);
+              if (varErr) throw varErr;
+            }
+            if (item.product_id) {
+              const { data: allVars } = await (supabase as any)
+                .from("product_variants")
+                .select("stock")
+                .eq("product_id", item.product_id);
+              if (allVars && allVars.length > 0) {
+                const totalVarStock = allVars.reduce(
+                  (sum: number, v: any) => sum + Number(v.stock || 0),
+                  0,
+                );
+                await (supabase as any)
+                  .from("products")
+                  .update({ stock: totalVarStock })
+                  .eq("id", item.product_id);
+              }
             }
           } else if (item.product_id) {
             const { data: pData } = await (supabase as any)
@@ -107,10 +124,11 @@ function AdminOrdersPage() {
               .eq("id", item.product_id)
               .single();
             if (pData) {
-              await (supabase as any)
+              const { error: prodErr } = await (supabase as any)
                 .from("products")
                 .update({ stock: Number(pData.stock || 0) + Number(item.quantity || 0) })
                 .eq("id", item.product_id);
+              if (prodErr) throw prodErr;
             }
           }
         }

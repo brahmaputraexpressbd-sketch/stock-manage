@@ -208,7 +208,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
           .insert(itemPayload);
         if (itemErr) throw itemErr;
 
-        // Deduct variant stock or base product stock
+        // Deduct variant stock or base product stock, and keep products.stock synced
         if (item.variantId) {
           const { data: vCurrent } = await (supabase as any)
             .from("product_variants")
@@ -217,10 +217,30 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
             .single();
 
           if (vCurrent) {
-            await (supabase as any)
+            const newVarStock = Math.max(0, Number(vCurrent.stock || 0) - item.quantity);
+            const { error: varErr } = await (supabase as any)
               .from("product_variants")
-              .update({ stock: Math.max(0, Number(vCurrent.stock || 0) - item.quantity) })
+              .update({ stock: newVarStock })
               .eq("id", item.variantId);
+            if (varErr) throw varErr;
+          }
+
+          if (item.productId) {
+            const { data: allVars } = await (supabase as any)
+              .from("product_variants")
+              .select("stock")
+              .eq("product_id", item.productId);
+            if (allVars && allVars.length > 0) {
+              const totalVarStock = allVars.reduce(
+                (sum: number, v: any) => sum + Number(v.stock || 0),
+                0,
+              );
+              const { error: prodSyncErr } = await (supabase as any)
+                .from("products")
+                .update({ stock: totalVarStock })
+                .eq("id", item.productId);
+              if (prodSyncErr) throw prodSyncErr;
+            }
           }
         } else if (item.productId) {
           const { data: pCurrent } = await (supabase as any)
@@ -230,10 +250,11 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
             .single();
 
           if (pCurrent) {
-            await (supabase as any)
+            const { error: prodErr } = await (supabase as any)
               .from("products")
               .update({ stock: Math.max(0, Number(pCurrent.stock || 0) - item.quantity) })
               .eq("id", item.productId);
+            if (prodErr) throw prodErr;
           }
         }
       }
