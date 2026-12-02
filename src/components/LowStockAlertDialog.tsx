@@ -129,14 +129,11 @@ export function LowStockAlertDialog({
           ) : (
             <Button
               type="button"
-              className="w-full h-11 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-sm shadow-md"
-              onClick={() => {
-                onOpenChange(false);
-                onRequireAdmin?.();
-              }}
+              variant="outline"
+              className="w-full h-11 rounded-xl border-slate-200 text-slate-700 font-bold text-sm"
+              onClick={() => onOpenChange(false)}
             >
-              বিস্তারিত দেখুন
-              <ArrowRight className="size-4 ml-1.5" />
+              বন্ধ করুন
             </Button>
           )}
         </div>

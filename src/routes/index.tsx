@@ -188,19 +188,18 @@ export function BrahmaputraHome() {
             >
               <ArrowLeft className="size-5 text-white" />
             </button>
-          ) : (
+          ) : isAdmin ? (
             <button
               type="button"
               className="rounded-full p-1.5 hover:bg-white/10 transition"
-              onClick={() => {
-                if (isAdmin) navigate({ to: "/admin" });
-                else setAdminLoginOpen(true);
-              }}
-              title={isAdmin ? "অ্যাডমিন প্যানেল" : "মেনু"}
+              onClick={() => navigate({ to: "/admin" })}
+              title="অ্যাডমিন প্যানেল"
               aria-label="মেনু"
             >
               <Menu className="size-6 text-emerald-100" />
             </button>
+          ) : (
+            <div className="size-9" aria-hidden="true" />
           )}
 
           {activeTab === "products" ? (
@@ -249,22 +248,13 @@ export function BrahmaputraHome() {
             </div>
 
             <div className="flex items-center gap-1.5">
-              {isAdmin ? (
+              {isAdmin && (
                 <Button
                   asChild
                   size="sm"
                   className="h-8 text-xs bg-[#0B462B] hover:bg-[#135D3A] text-white rounded-full px-3 shadow-xs"
                 >
                   <Link to="/admin">ড্যাশবোর্ড</Link>
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setAdminLoginOpen(true)}
-                  className="h-8 text-xs border-[#0B462B]/30 bg-white text-[#0B462B] hover:bg-emerald-50 rounded-full px-3"
-                >
-                  অ্যাডমিন
                 </Button>
               )}
               <Button
@@ -385,12 +375,12 @@ export function BrahmaputraHome() {
             </button>
           </section>
 
-          {/* দ্রুত অ্যাক্সেস (Quick Access — 4 Tiles) */}
+          {/* দ্রুত অ্যাক্সেস (Quick Access — 4 Tiles for Admin, 2 Tiles for Employee) */}
           <section className="space-y-2.5 pt-1">
             <h3 className="text-sm font-bold text-slate-800 px-0.5">
               দ্রুত অ্যাক্সেস
             </h3>
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className={`grid gap-2.5 ${isAdmin ? "grid-cols-4" : "grid-cols-2"}`}>
               <button
                 type="button"
                 onClick={openProductsTab}
@@ -404,53 +394,61 @@ export function BrahmaputraHome() {
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (isAdmin) setProductDialogOpen(true);
-                  else setAdminLoginOpen(true);
-                }}
-                className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
-              >
-                <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
-                  <Plus className="size-5 stroke-[2.5]" />
-                </div>
-                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
-                  নতুন পণ্য
-                </span>
-              </button>
+              {isAdmin ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setProductDialogOpen(true)}
+                    className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+                  >
+                    <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                      <Plus className="size-5 stroke-[2.5]" />
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                      নতুন পণ্য
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (isAdmin) navigate({ to: "/admin/orders" });
-                  else setOrderDialogOpen(true);
-                }}
-                className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
-              >
-                <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
-                  <FileText className="size-5" />
-                </div>
-                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
-                  বিক্রির রিপোর্ট
-                </span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate({ to: "/admin/orders" })}
+                    className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+                  >
+                    <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                      <FileText className="size-5" />
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                      বিক্রির রিপোর্ট
+                    </span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (isAdmin) navigate({ to: "/admin" });
-                  else setAdminLoginOpen(true);
-                }}
-                className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
-              >
-                <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
-                  <Settings className="size-5" />
-                </div>
-                <span className="text-[11px] font-semibold text-slate-700 leading-tight">
-                  সেটিংস
-                </span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate({ to: "/admin" })}
+                    className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+                  >
+                    <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                      <Settings className="size-5" />
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                      সেটিংস
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setOrderDialogOpen(true)}
+                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
+                >
+                  <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
+                    <ShoppingCart className="size-5" />
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+                    অর্ডার এন্ট্রি
+                  </span>
+                </button>
+              )}
             </div>
           </section>
 
@@ -609,10 +607,12 @@ export function BrahmaputraHome() {
         </div>
       )}
 
-      {/* 5-Tab Bottom Navigation Bar matching Phone 1 mockup */}
+      {/* Bottom Navigation Bar (5 Tabs for Admin, 3 Tabs for Employee) */}
       <nav
         aria-label="প্রধান নেভিগেশন"
-        className="fixed inset-x-0 bottom-0 z-40 max-w-md mx-auto bg-white border-t border-[#E5E1D5] px-3 py-2 grid grid-cols-5 items-center shadow-[0_-4px_16px_rgba(0,0,0,0.06)]"
+        className={`fixed inset-x-0 bottom-0 z-40 max-w-md mx-auto bg-white border-t border-[#E5E1D5] px-3 py-2 grid items-center shadow-[0_-4px_16px_rgba(0,0,0,0.06)] ${
+          isAdmin ? "grid-cols-5" : "grid-cols-3"
+        }`}
       >
         <button
           type="button"
@@ -652,29 +652,27 @@ export function BrahmaputraHome() {
           <span>বিক্রি</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (isAdmin) navigate({ to: "/admin/orders" });
-            else setAdminLoginOpen(true);
-          }}
-          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
-        >
-          <FileText className="size-5" />
-          <span>রিপোর্ট</span>
-        </button>
+        {isAdmin && (
+          <>
+            <button
+              type="button"
+              onClick={() => navigate({ to: "/admin/orders" })}
+              className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
+            >
+              <FileText className="size-5" />
+              <span>রিপোর্ট</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            if (isAdmin) navigate({ to: "/admin" });
-            else setAdminLoginOpen(true);
-          }}
-          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
-        >
-          <User className="size-5" />
-          <span>{isAdmin ? "প্রোফাইল" : "লগইন"}</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => navigate({ to: "/admin" })}
+              className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
+            >
+              <User className="size-5" />
+              <span>প্রোফাইল</span>
+            </button>
+          </>
+        )}
       </nav>
 
       {/* Dialogs */}
