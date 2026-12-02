@@ -20,6 +20,10 @@ import {
   PackageOpen,
   ArrowLeft,
   LogOut,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  MapPin,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -61,12 +65,16 @@ export const Route = createFileRoute("/")({
   component: BrahmaputraHome,
 });
 
+const MY_ORDERS_PAGE_SIZE = 15;
+
 export function BrahmaputraHome() {
-  const { isAdmin, userName } = useAuthSession();
+  const { session, isAdmin, userName } = useAuthSession();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/" });
 
-  const [activeTab, setActiveTab] = useState<"home" | "products">("home");
+  const [activeTab, setActiveTab] = useState<"home" | "products" | "my-orders">("home");
+  const [myOrdersPage, setMyOrdersPage] = useState(1);
+  const [myOrdersSearch, setMyOrdersSearch] = useState("");
   const [productDialogOpen, setProductDialogOpen] = useState(false);
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
@@ -106,15 +114,59 @@ export function BrahmaputraHome() {
   });
 
   const { data: orders = [] } = useQuery({
-    queryKey: ordersQueryKey,
+    queryKey: [...ordersQueryKey, isAdmin ? "all" : session?.employeeDbId ?? "none"],
     queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("orders")
-        .select("id, total_amount, created_at");
+      if (!isAdmin && !session?.employeeDbId) return [];
+      let q = (supabase as any).from("orders").select("id, total_amount, created_at");
+      if (!isAdmin && session?.employeeDbId) {
+        q = q.eq("employee_id", session.employeeDbId);
+      }
+      const { data, error } = await q;
       if (error) return [];
       return data ?? [];
     },
   });
+
+  const { data: myOrdersResult, isLoading: loadingMyOrders } = useQuery({
+    queryKey: [...ordersQueryKey, "my-orders", session?.employeeDbId, myOrdersPage, myOrdersSearch.trim()],
+    enabled: activeTab === "my-orders" && Boolean(session?.employeeDbId || isAdmin),
+    queryFn: async () => {
+      const from = (myOrdersPage - 1) * MY_ORDERS_PAGE_SIZE;
+      const to = from + MY_ORDERS_PAGE_SIZE - 1;
+      const qText = myOrdersSearch.trim();
+
+      let q = (supabase as any)
+        .from("orders")
+        .select(
+          `
+          *,
+          items:order_items(
+            id, quantity, unit_price,
+            product:product_id(name),
+            variant:variant_id(size_label)
+          )
+        `,
+          { count: "exact" },
+        )
+        .order("created_at", { ascending: false })
+        .range(from, to);
+
+      if (!isAdmin && session?.employeeDbId) {
+        q = q.eq("employee_id", session.employeeDbId);
+      }
+      if (qText) {
+        q = q.or(`customer_name.ilike.%${qText}%,order_number.ilike.%${qText}%`);
+      }
+
+      const { data, error, count } = await q;
+      if (error) throw error;
+      return { rows: (data ?? []) as any[], totalCount: count ?? 0 };
+    },
+  });
+
+  const myOrders = myOrdersResult?.rows ?? [];
+  const myOrdersTotalCount = myOrdersResult?.totalCount ?? 0;
+  const myOrdersTotalPages = Math.max(1, Math.ceil(myOrdersTotalCount / MY_ORDERS_PAGE_SIZE));
 
   const { data: pendingEmployees = [] } = useQuery({
     queryKey: [...employeesQueryKey, "pending"],
@@ -179,7 +231,7 @@ export function BrahmaputraHome() {
       {/* 1. Top App Bar - Deep Forest Green matching mockup */}
       <header className="sticky top-0 z-30 bg-[#0B462B] px-4 py-3 text-white shadow-md">
         <div className="flex items-center justify-between">
-          {activeTab === "products" ? (
+          {activeTab === "products" || activeTab === "my-orders" ? (
             <button
               type="button"
               onClick={() => setActiveTab("home")}
@@ -205,6 +257,10 @@ export function BrahmaputraHome() {
           {activeTab === "products" ? (
             <h1 className="font-display text-lg font-bold tracking-tight text-white">
               পণ্য তালিকা
+            </h1>
+          ) : activeTab === "my-orders" ? (
+            <h1 className="font-display text-lg font-bold tracking-tight text-white">
+              আমার অর্ডার
             </h1>
           ) : (
             <BrandLogo size="md" />
@@ -316,7 +372,7 @@ export function BrahmaputraHome() {
               type="button"
               onClick={() => {
                 if (isAdmin) navigate({ to: "/admin/orders" });
-                else setOrderDialogOpen(true);
+                else setActiveTab("my-orders");
               }}
               className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
             >
@@ -357,7 +413,7 @@ export function BrahmaputraHome() {
               type="button"
               onClick={() => {
                 if (isAdmin) navigate({ to: "/admin/orders" });
-                else setOrderDialogOpen(true);
+                else setActiveTab("my-orders");
               }}
               className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
             >
@@ -519,7 +575,7 @@ export function BrahmaputraHome() {
             )}
           </section>
         </div>
-      ) : (
+      ) : activeTab === "products" ? (
         /* ==================== SCREEN 2: PRODUCT LIST (পণ্য তালিকা) ==================== */
         <div className="p-4 space-y-3.5">
           {/* Search bar */}
@@ -605,13 +661,159 @@ export function BrahmaputraHome() {
             </div>
           )}
         </div>
+      ) : (
+        /* ==================== SCREEN 3: MY ORDERS (EMPLOYEE) ==================== */
+        <div className="p-4 space-y-3.5">
+          <div className="flex items-center justify-between bg-white rounded-2xl p-3.5 border border-[#EAE6DA] shadow-card">
+            <div>
+              <p className="text-xs text-slate-500">আপনার মোট এন্ট্রি করা অর্ডার</p>
+              <p className="text-xl font-bold text-[#0B462B] tabular-nums">
+                {formatNumber(myOrdersTotalCount)} টি
+              </p>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => setOrderDialogOpen(true)}
+              className="h-9 rounded-xl bg-[#0B462B] hover:bg-[#135F3B] text-white text-xs font-semibold gap-1"
+            >
+              <Plus className="size-4" />
+              নতুন অর্ডার
+            </Button>
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={myOrdersSearch}
+              onChange={(e) => {
+                setMyOrdersSearch(e.target.value);
+                setMyOrdersPage(1);
+              }}
+              placeholder="কাস্টমার বা অর্ডার নং খুঁজুন..."
+              className="h-10 rounded-2xl bg-white pl-10 pr-4 text-sm border-[#E5E1D5] shadow-card"
+            />
+          </div>
+
+          {loadingMyOrders ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-28 rounded-2xl bg-white/70 animate-pulse" />
+              ))}
+            </div>
+          ) : myOrders.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500 bg-white rounded-2xl border border-dashed border-[#D6D1C2] p-6">
+              <ShoppingCart className="size-10 text-slate-300 mb-2" />
+              <p className="font-semibold text-slate-700">এখনো কোনো অর্ডার নেই</p>
+              <p className="text-xs text-slate-400 mt-1">নতুন অর্ডার এন্ট্রি করলে এখানে দেখাবে</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {myOrders.map((order: any) => (
+                <div
+                  key={order.id}
+                  className="bg-white rounded-2xl p-3.5 border border-[#EAE6DA] shadow-card space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#0B462B] bg-[#EAF4EE] px-2 py-0.5 rounded">
+                        {order.order_number || "অর্ডার"}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          order.status === "completed"
+                            ? "bg-[#15803D] text-white"
+                            : "bg-rose-100 text-rose-700"
+                        }`}
+                      >
+                        {order.status === "completed" ? "সম্পন্ন" : "বাতিলকৃত"}
+                      </span>
+                    </div>
+                    <span className="flex items-center gap-1 text-[10px] text-slate-400">
+                      <Calendar className="size-3" />
+                      {new Date(order.created_at).toLocaleDateString("bn-BD")}
+                    </span>
+                  </div>
+
+                  <div>
+                    <p className="font-bold text-sm text-slate-900">{order.customer_name}</p>
+                    {(order.village || order.thana || order.district) && (
+                      <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                        <MapPin className="size-3 shrink-0" />
+                        {[order.village, order.thana, order.district].filter(Boolean).join(", ")}
+                      </p>
+                    )}
+                  </div>
+
+                  {order.items && order.items.length > 0 && (
+                    <div className="bg-[#F7F5EE] rounded-xl p-2 text-[11px] space-y-1">
+                      {order.items.map((it: any) => (
+                        <div key={it.id} className="flex justify-between gap-2">
+                          <span className="truncate text-slate-700">
+                            • {it.product?.name || "পণ্য"}{" "}
+                            {it.variant?.size_label ? `(${it.variant.size_label})` : ""}
+                          </span>
+                          <span className="shrink-0 font-semibold text-slate-800 tabular-nums">
+                            {formatNumber(it.quantity)} × {formatTaka(it.unit_price)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-1 text-xs">
+                    <span className="text-slate-500">মোট বিল</span>
+                    <span className="font-bold text-sm text-[#0B462B] tabular-nums">
+                      {formatTaka(Number(order.total_amount || 0))}
+                    </span>
+                  </div>
+                </div>
+              ))}
+
+              {myOrdersTotalPages > 1 && (
+                <div className="flex items-center justify-between pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={myOrdersPage <= 1}
+                    onClick={() => {
+                      setMyOrdersPage((p) => Math.max(1, p - 1));
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="h-8 text-xs bg-white"
+                  >
+                    <ChevronLeft className="size-3.5 mr-1" />
+                    আগের
+                  </Button>
+                  <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                    পৃষ্ঠা {formatNumber(myOrdersPage)} / {formatNumber(myOrdersTotalPages)}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={myOrdersPage >= myOrdersTotalPages}
+                    onClick={() => {
+                      setMyOrdersPage((p) => Math.min(myOrdersTotalPages, p + 1));
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                    className="h-8 text-xs bg-white"
+                  >
+                    পরের
+                    <ChevronRight className="size-3.5 ml-1" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Bottom Navigation Bar (5 Tabs for Admin, 3 Tabs for Employee) */}
+      {/* Bottom Navigation Bar (5 Tabs for Admin, 4 Tabs for Employee) */}
       <nav
         aria-label="প্রধান নেভিগেশন"
         className={`fixed inset-x-0 bottom-0 z-40 max-w-md mx-auto bg-white border-t border-[#E5E1D5] px-3 py-2 grid items-center shadow-[0_-4px_16px_rgba(0,0,0,0.06)] ${
-          isAdmin ? "grid-cols-5" : "grid-cols-3"
+          isAdmin ? "grid-cols-5" : "grid-cols-4"
         }`}
       >
         <button
@@ -652,7 +854,7 @@ export function BrahmaputraHome() {
           <span>বিক্রি</span>
         </button>
 
-        {isAdmin && (
+        {isAdmin ? (
           <>
             <button
               type="button"
@@ -672,6 +874,22 @@ export function BrahmaputraHome() {
               <span>প্রোফাইল</span>
             </button>
           </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("my-orders");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+            className={`flex flex-col items-center gap-0.5 text-[11px] font-semibold transition ${
+              activeTab === "my-orders"
+                ? "text-[#0B462B]"
+                : "text-slate-400 hover:text-[#0B462B]"
+            }`}
+          >
+            <FileText className="size-5" />
+            <span>আমার অর্ডার</span>
+          </button>
         )}
       </nav>
 
