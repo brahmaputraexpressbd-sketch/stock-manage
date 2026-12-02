@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Loader2, Search } from "lucide-react";
+import { Check, ChevronDown, Loader2, Package, Search } from "lucide-react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
-import { formatNumber, formatTaka } from "@/lib/products";
+import { formatNumber, formatTaka, resolveProductImages } from "@/lib/products";
 import { totalStock } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
@@ -53,7 +53,7 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
 
       const { data: rows, error } = await query;
       if (error) throw error;
-      return (rows ?? []) as any[];
+      return resolveProductImages(rows ?? []);
     },
     getNextPageParam: (lastPage, allPages) =>
       lastPage.length === PAGE_SIZE ? allPages.length : undefined,
@@ -69,16 +69,27 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
     }
   };
 
+  const triggerThumb = selectedProduct?.thumbSrc || selectedProduct?.imageSrc;
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex h-9 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-input bg-white px-2.5 text-left text-xs font-medium text-slate-800 hover:border-[#0B462B]/40 focus:outline-none focus:ring-2 focus:ring-[#0B462B]/30"
+          className="flex h-9 min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-input bg-white px-2 text-left text-xs font-medium text-slate-800 hover:border-[#0B462B]/40 focus:outline-none focus:ring-2 focus:ring-[#0B462B]/30"
         >
-          <span className="truncate">
-            {selectedProduct?.name || (value ? "নির্বাচিত পণ্য" : "পণ্য খুঁজুন / বাছাই করুন")}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            {triggerThumb && (
+              <img
+                src={triggerThumb}
+                alt=""
+                className="size-6 shrink-0 rounded object-cover bg-slate-100"
+              />
+            )}
+            <span className="truncate">
+              {selectedProduct?.name || (value ? "নির্বাচিত পণ্য" : "পণ্য খুঁজুন / বাছাই করুন")}
+            </span>
+          </div>
           <ChevronDown className="size-3.5 shrink-0 text-slate-400" />
         </button>
       </PopoverTrigger>
@@ -121,6 +132,7 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
                 const firstVar = p.variants?.[0];
                 const price = Number(firstVar?.price ?? p.price ?? 0);
                 const isSelected = p.id === value;
+                const thumb = p.thumbSrc || p.imageSrc;
 
                 return (
                   <button
@@ -131,12 +143,24 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
                       setOpen(false);
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors",
+                      "flex w-full items-center justify-between gap-2.5 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
                       isSelected
                         ? "bg-[#0B462B]/10 text-[#0B462B] font-semibold"
                         : "hover:bg-slate-100 text-slate-800",
                     )}
                   >
+                    <div className="size-9 shrink-0 overflow-hidden rounded-lg bg-slate-100 border border-slate-200/70 flex items-center justify-center">
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={p.name}
+                          className="size-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <Package className="size-4 text-slate-400" />
+                      )}
+                    </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{p.name}</p>
                       <p className="text-[10px] text-slate-500 tabular-nums">

@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuthSession } from "@/lib/auth-session";
-import { productsQueryKey, formatTaka } from "@/lib/products";
+import { productsQueryKey, formatTaka, resolveProductImages } from "@/lib/products";
 import { ordersQueryKey } from "@/lib/types";
 import { ProductSearchPicker } from "./ProductSearchPicker";
 
@@ -62,7 +62,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
         .order("name", { ascending: true })
         .limit(20);
       if (error) throw error;
-      return (data ?? []) as any[];
+      return resolveProductImages(data ?? []);
     },
     enabled: open,
   });
