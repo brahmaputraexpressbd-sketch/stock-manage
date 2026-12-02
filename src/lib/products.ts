@@ -116,7 +116,8 @@ async function resolveSignedUrls(paths: string[]): Promise<Map<string, string>> 
 export function getProductImageUrl(path: string | null): string | null {
   if (!path) return null;
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
-  const baseUrl = import.meta.env.VITE_SUPABASE_URL || "https://lqjnjbgiuvjxclxllmua.supabase.co";
+  const baseUrl = import.meta.env.VITE_SUPABASE_URL;
+  if (!baseUrl) return null;
   return `${baseUrl}/storage/v1/object/public/${BUCKET}/${path}`;
 }
 
