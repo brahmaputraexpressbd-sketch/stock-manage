@@ -19,6 +19,7 @@ import {
   ShoppingBag,
   PackageOpen,
   ArrowLeft,
+  LogOut,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ import {
   resolveProductImages,
 } from "@/lib/products";
 import { totalStock, needsRestock } from "@/lib/catalog";
-import { useAuthSession } from "@/lib/auth-session";
+import { useAuthSession, logout } from "@/lib/auth-session";
 import { categoriesQueryKey, ordersQueryKey, type Category } from "@/lib/types";
 
 const searchSchema = z.object({
@@ -231,12 +232,12 @@ export function BrahmaputraHome() {
               </div>
             </div>
 
-            <div>
+            <div className="flex items-center gap-1.5">
               {isAdmin ? (
                 <Button
                   asChild
                   size="sm"
-                  className="h-8 text-xs bg-[#0B462B] hover:bg-[#135D3A] text-white rounded-full px-3.5 shadow-xs"
+                  className="h-8 text-xs bg-[#0B462B] hover:bg-[#135D3A] text-white rounded-full px-3 shadow-xs"
                 >
                   <Link to="/admin">ড্যাশবোর্ড</Link>
                 </Button>
@@ -247,9 +248,21 @@ export function BrahmaputraHome() {
                   onClick={() => setAdminLoginOpen(true)}
                   className="h-8 text-xs border-[#0B462B]/30 bg-white text-[#0B462B] hover:bg-emerald-50 rounded-full px-3"
                 >
-                  অ্যাডমিন লগইন
+                  অ্যাডমিন
                 </Button>
               )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => logout()}
+                title="লগআউট"
+                aria-label="লগআউট"
+                className="h-8 px-2.5 text-xs border-rose-200 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 rounded-full gap-1"
+              >
+                <LogOut className="size-3.5" />
+                <span>লগআউট</span>
+              </Button>
             </div>
           </section>
 

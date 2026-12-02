@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, Loader2, FolderTree } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, FolderTree, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
+import { productsQueryKey, removeProductImage, formatNumber } from "@/lib/products";
 import { categoriesQueryKey, type Category } from "@/lib/types";
 
 export const Route = createFileRoute("/admin/categories")({
@@ -48,7 +49,19 @@ function CategoriesPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [deleting, setDeleting] = useState<Category | null>(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [name, setName] = useState("");
+
+  const { data: products = [] } = useQuery({
+    queryKey: productsQueryKey,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("products")
+        .select("id, category_id, image_url");
+      if (error) return [];
+      return (data ?? []) as { id: string; category_id: string | null; image_url: string | null }[];
+    },
+  });
 
   const { data: categories = [], isLoading } = useQuery({
     queryKey: categoriesQueryKey,
@@ -122,20 +135,39 @@ function CategoriesPage() {
     onError: (e: any) => toast.error(e.message || "সেভ হয়নি"),
   });
 
+  const getProductsInCategory = (categoryId: string) =>
+    products.filter((p) => p.category_id === categoryId);
+
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      try {
-        await (supabase as any).from("categories").delete().eq("id", id);
-      } catch {}
+    mutationFn: async ({ id, forceWithProducts }: { id: string; forceWithProducts: boolean }) => {
+      const catProducts = getProductsInCategory(id);
+      if (catProducts.length > 0 && !forceWithProducts) {
+        throw new Error("এই ক্যাটাগরিতে পণ্য রয়েছে");
+      }
+
+      if (catProducts.length > 0 && forceWithProducts) {
+        await Promise.all(catProducts.map((p) => removeProductImage(p.image_url).catch(() => null)));
+        const { error: prodErr } = await (supabase as any)
+          .from("products")
+          .delete()
+          .eq("category_id", id);
+        if (prodErr) throw prodErr;
+      }
+
+      const { error: catErr } = await (supabase as any).from("categories").delete().eq("id", id);
+      if (catErr) throw catErr;
+
       const updatedLocal = categories.filter((c) => c.id !== id);
       localStorage.setItem("local_categories", JSON.stringify(updatedLocal));
     },
     onSuccess: () => {
-      toast.success("মুছে ফেলা হয়েছে");
+      toast.success("সফলভাবে মুছে ফেলা হয়েছে");
       qc.invalidateQueries({ queryKey: categoriesQueryKey });
+      qc.invalidateQueries({ queryKey: productsQueryKey });
       setDeleting(null);
+      setDeleteConfirmText("");
     },
-    onError: () => toast.error("মোছা যায়নি"),
+    onError: (err: any) => toast.error(err?.message || "মোছা যায়নি"),
   });
 
   const openNew = () => {
@@ -189,7 +221,12 @@ function CategoriesPage() {
               className="flex items-center justify-between gap-3 px-4 py-3 border border-slate-200/80 shadow-xs hover:border-[#0d4a2d]/30 transition"
             >
               <div className="min-w-0">
-                <p className="font-bold text-slate-800 text-sm truncate">{c.name}</p>
+                <div className="flex items-center gap-2">
+                  <p className="font-bold text-slate-800 text-sm truncate">{c.name}</p>
+                  <Badge variant="secondary" className="text-[10px] font-semibold">
+                    {formatNumber(getProductsInCategory(c.id).length)}টি পণ্য
+                  </Badge>
+                </div>
                 <p className="text-[11px] text-slate-400 font-mono">{c.slug}</p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
@@ -205,7 +242,10 @@ function CategoriesPage() {
                   variant="ghost"
                   size="icon"
                   className="size-8 text-rose-500 hover:text-rose-700 hover:bg-rose-50"
-                  onClick={() => setDeleting(c)}
+                  onClick={() => {
+                    setDeleteConfirmText("");
+                    setDeleting(c);
+                  }}
                 >
                   <Trash2 className="size-3.5" />
                 </Button>
@@ -259,27 +299,80 @@ function CategoriesPage() {
       </Dialog>
 
       {/* Delete confirmation */}
-      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
-        <AlertDialogContent className="rounded-2xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>ক্যাটাগরি মুছবেন?</AlertDialogTitle>
-            <AlertDialogDescription>
-              "{deleting?.name}" মুছে ফেলতে চান?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>না</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={(e) => {
-                e.preventDefault();
-                if (deleting) deleteMutation.mutate(deleting.id);
-              }}
-            >
-              {deleteMutation.isPending && <Loader2 className="animate-spin" />}
-              হ্যাঁ, মুছুন
-            </AlertDialogAction>
-          </AlertDialogFooter>
+      <AlertDialog
+        open={!!deleting}
+        onOpenChange={(o) => {
+          if (!o) {
+            setDeleting(null);
+            setDeleteConfirmText("");
+          }
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl max-w-sm">
+          {(() => {
+            const count = deleting ? getProductsInCategory(deleting.id).length : 0;
+            const hasProducts = count > 0;
+            const canForceDelete = !hasProducts || deleteConfirmText.trim().toLowerCase() === "delete";
+
+            return (
+              <>
+                <AlertDialogHeader>
+                  <AlertDialogTitle className="flex items-center gap-2">
+                    {hasProducts && <AlertTriangle className="size-5 text-destructive shrink-0" />}
+                    <span>{hasProducts ? "সতর্কতা: ক্যাটাগরিতে পণ্য আছে!" : "ক্যাটাগরি মুছবেন?"}</span>
+                  </AlertDialogTitle>
+                  <AlertDialogDescription asChild>
+                    <div className="space-y-3 text-sm text-slate-600">
+                      {hasProducts ? (
+                        <>
+                          <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
+                            &ldquo;{deleting?.name}&rdquo; ক্যাটাগরির অধীনে{" "}
+                            <strong>{formatNumber(count)}টি পণ্য</strong> রয়েছে। সাধারণভাবে এই
+                            ক্যাটাগরিটি মোছা যাবে না।
+                          </div>
+                          <p className="text-xs">
+                            তবুও ক্যাটাগরির সাথে এর সব পণ্য একসাথে মুছে ফেলতে চাইলে নিচের বক্সে{" "}
+                            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-rose-600">
+                              delete
+                            </code>{" "}
+                            লিখুন:
+                          </p>
+                          <Input
+                            autoFocus
+                            value={deleteConfirmText}
+                            onChange={(e) => setDeleteConfirmText(e.target.value)}
+                            placeholder="delete"
+                            className="h-10 border-rose-200 focus-visible:ring-rose-500"
+                          />
+                        </>
+                      ) : (
+                        <p>&ldquo;{deleting?.name}&rdquo; ক্যাটাগরিটি মুছে ফেলতে চান?</p>
+                      )}
+                    </div>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={deleteMutation.isPending}>বাতিল</AlertDialogCancel>
+                  <AlertDialogAction
+                    disabled={!canForceDelete || deleteMutation.isPending}
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (deleting && canForceDelete) {
+                        deleteMutation.mutate({
+                          id: deleting.id,
+                          forceWithProducts: hasProducts,
+                        });
+                      }
+                    }}
+                  >
+                    {deleteMutation.isPending && <Loader2 className="animate-spin size-4 mr-1" />}
+                    {hasProducts ? "ক্যাটাগরি ও সব পণ্য মুছুন" : "হ্যাঁ, মুছুন"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </>
+            );
+          })()}
         </AlertDialogContent>
       </AlertDialog>
     </div>
