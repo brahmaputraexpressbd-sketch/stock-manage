@@ -1,16 +1,26 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, User, MapPin, Calendar, Ban, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, User, MapPin, Calendar, RotateCcw, Trash2, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { ordersQueryKey, type Order } from "@/lib/types";
-import { formatTaka, formatNumber } from "@/lib/products";
+import { ordersQueryKey } from "@/lib/types";
+import { formatTaka, formatNumber, productsQueryKey } from "@/lib/products";
 
 export const Route = createFileRoute("/admin/orders")({
   component: AdminOrdersPage,
@@ -22,6 +32,8 @@ function AdminOrdersPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [returningOrder, setReturningOrder] = useState<any | null>(null);
+  const [deletingOrder, setDeletingOrder] = useState<any | null>(null);
 
   const { data: orderResult, isLoading } = useQuery({
     queryKey: [...ordersQueryKey, "admin-paginated", page, search.trim()],
@@ -37,7 +49,7 @@ function AdminOrdersPage() {
           *,
           employees:employee_id(name, employee_id),
           items:order_items(
-            id, quantity, unit_price,
+            id, product_id, variant_id, quantity, unit_price,
             product:product_id(name),
             variant:variant_id(size_label)
           )
@@ -64,20 +76,19 @@ function AdminOrdersPage() {
   const totalCount = orderResult?.totalCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
-  const cancelOrderMutation = useMutation({
+  const returnOrderMutation = useMutation({
     mutationFn: async (order: any) => {
-      // 1. Update order status
+      // 1. Mark order as cancelled/returned
       const { error: orderErr } = await (supabase as any)
         .from("orders")
         .update({ status: "cancelled" })
         .eq("id", order.id);
       if (orderErr) throw orderErr;
 
-      // 2. Return stock back to product_variants or product
+      // 2. Restore stock back to product_variants or products
       if (order.items && order.items.length > 0) {
         for (const item of order.items) {
           if (item.variant_id) {
-            // Fetch current stock
             const { data: vData } = await (supabase as any)
               .from("product_variants")
               .select("stock")
@@ -86,18 +97,54 @@ function AdminOrdersPage() {
             if (vData) {
               await (supabase as any)
                 .from("product_variants")
-                .update({ stock: vData.stock + item.quantity })
+                .update({ stock: Number(vData.stock || 0) + Number(item.quantity || 0) })
                 .eq("id", item.variant_id);
+            }
+          } else if (item.product_id) {
+            const { data: pData } = await (supabase as any)
+              .from("products")
+              .select("stock")
+              .eq("id", item.product_id)
+              .single();
+            if (pData) {
+              await (supabase as any)
+                .from("products")
+                .update({ stock: Number(pData.stock || 0) + Number(item.quantity || 0) })
+                .eq("id", item.product_id);
             }
           }
         }
       }
     },
     onSuccess: () => {
-      toast.success("অর্ডার বাতিল করা হয়েছে এবং স্টক পুনরায় যোগ করা হয়েছে");
+      toast.success("অর্ডার রিটার্ন করা হয়েছে এবং স্টক পুনরায় যোগ হয়েছে");
       qc.invalidateQueries({ queryKey: ordersQueryKey });
+      qc.invalidateQueries({ queryKey: productsQueryKey });
+      setReturningOrder(null);
     },
-    onError: () => toast.error("অর্ডার বাতিল করা যায়নি"),
+    onError: () => toast.error("অর্ডার রিটার্ন করা যায়নি"),
+  });
+
+  const deleteOrderMutation = useMutation({
+    mutationFn: async (order: any) => {
+      const { error: itemsErr } = await (supabase as any)
+        .from("order_items")
+        .delete()
+        .eq("order_id", order.id);
+      if (itemsErr) throw itemsErr;
+
+      const { error: orderErr } = await (supabase as any)
+        .from("orders")
+        .delete()
+        .eq("id", order.id);
+      if (orderErr) throw orderErr;
+    },
+    onSuccess: () => {
+      toast.success("অর্ডারটি স্থায়ীভাবে মুছে ফেলা হয়েছে");
+      qc.invalidateQueries({ queryKey: ordersQueryKey });
+      setDeletingOrder(null);
+    },
+    onError: () => toast.error("অর্ডারটি মোছা যায়নি"),
   });
 
   return (
@@ -196,27 +243,35 @@ function AdminOrdersPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between border-t pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
                 <span className="text-sm font-semibold">
                   সর্বমোট: <span className="text-primary font-bold">{formatTaka(Number(order.total_amount || 0))}</span>
                 </span>
 
-                {order.status === "completed" && (
+                <div className="flex items-center gap-2">
+                  {order.status === "completed" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-amber-700 border-amber-300 hover:bg-amber-50"
+                      disabled={returnOrderMutation.isPending || deleteOrderMutation.isPending}
+                      onClick={() => setReturningOrder(order)}
+                    >
+                      <RotateCcw className="size-3.5 mr-1" />
+                      রিটার্ন করুন
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 text-destructive hover:bg-destructive/10"
-                    disabled={cancelOrderMutation.isPending}
-                    onClick={() => {
-                      if (confirm("আপনি কি নিশ্চিত এই অর্ডারটি বাতিল করতে চান? পণ্যের স্টক ফেরত যাবে।")) {
-                        cancelOrderMutation.mutate(order);
-                      }
-                    }}
+                    className="h-8 text-destructive border-rose-200 hover:bg-destructive/10"
+                    disabled={returnOrderMutation.isPending || deleteOrderMutation.isPending}
+                    onClick={() => setDeletingOrder(order)}
                   >
-                    <Ban className="size-3.5 mr-1" />
-                    অর্ডার বাতিল করুন
+                    <Trash2 className="size-3.5 mr-1" />
+                    ডিলিট করুন
                   </Button>
-                )}
+                </div>
               </div>
             </Card>
           ))}
@@ -257,6 +312,60 @@ function AdminOrdersPage() {
           )}
         </div>
       )}
+
+      {/* Return Order Confirmation */}
+      <AlertDialog open={!!returningOrder} onOpenChange={(o) => !o && setReturningOrder(null)}>
+        <AlertDialogContent className="rounded-2xl max-w-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>অর্ডার রিটার্ন করবেন?</AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{returningOrder?.order_number || returningOrder?.customer_name}&rdquo;
+              রিটার্ন করলে অর্ডারটি বাতিল হিসেবে কেটে যাবে এবং পণ্যের স্টক পুনরায় বেড়ে যাবে।
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={returnOrderMutation.isPending}>না</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={returnOrderMutation.isPending}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+              onClick={(e) => {
+                e.preventDefault();
+                if (returningOrder) returnOrderMutation.mutate(returningOrder);
+              }}
+            >
+              {returnOrderMutation.isPending && <Loader2 className="animate-spin size-4 mr-1" />}
+              হ্যাঁ, রিটার্ন করুন
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete Order Confirmation */}
+      <AlertDialog open={!!deletingOrder} onOpenChange={(o) => !o && setDeletingOrder(null)}>
+        <AlertDialogContent className="rounded-2xl max-w-sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>অর্ডার স্থায়ীভাবে মুছবেন?</AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{deletingOrder?.order_number || deletingOrder?.customer_name}&rdquo;
+              সম্পূর্ণভাবে মুছে যাবে। (স্টক ফেরত নিতে চাইলে ডিলিট করার আগে রিটার্ন করুন।)
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteOrderMutation.isPending}>না</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleteOrderMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(e) => {
+                e.preventDefault();
+                if (deletingOrder) deleteOrderMutation.mutate(deletingOrder);
+              }}
+            >
+              {deleteOrderMutation.isPending && <Loader2 className="animate-spin size-4 mr-1" />}
+              হ্যাঁ, ডিলিট করুন
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -123,6 +123,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
 
       // Verify stock availability
       for (const item of items) {
+        if (!item.productId) throw new Error("প্রতিটি সারিতে একটি পণ্য নির্বাচন করুন");
         if (item.variantId) {
           const { data: vData } = await (supabase as any)
             .from("product_variants")
@@ -131,6 +132,15 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
             .single();
           if (vData && vData.stock < item.quantity) {
             throw new Error(`দুঃখিত, '${vData.size_label}' এর পর্যাপ্ত স্টক নেই (আছে: ${vData.stock}টি)`);
+          }
+        } else {
+          const { data: pData } = await (supabase as any)
+            .from("products")
+            .select("stock, name")
+            .eq("id", item.productId)
+            .single();
+          if (pData && pData.stock < item.quantity) {
+            throw new Error(`দুঃখিত, '${pData.name}' এর পর্যাপ্ত স্টক নেই (আছে: ${pData.stock}টি)`);
           }
         }
       }
@@ -198,7 +208,7 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
           .insert(itemPayload);
         if (itemErr) throw itemErr;
 
-        // Deduct variant stock
+        // Deduct variant stock or base product stock
         if (item.variantId) {
           const { data: vCurrent } = await (supabase as any)
             .from("product_variants")
@@ -209,8 +219,21 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
           if (vCurrent) {
             await (supabase as any)
               .from("product_variants")
-              .update({ stock: Math.max(0, vCurrent.stock - item.quantity) })
+              .update({ stock: Math.max(0, Number(vCurrent.stock || 0) - item.quantity) })
               .eq("id", item.variantId);
+          }
+        } else if (item.productId) {
+          const { data: pCurrent } = await (supabase as any)
+            .from("products")
+            .select("stock")
+            .eq("id", item.productId)
+            .single();
+
+          if (pCurrent) {
+            await (supabase as any)
+              .from("products")
+              .update({ stock: Math.max(0, Number(pCurrent.stock || 0) - item.quantity) })
+              .eq("id", item.productId);
           }
         }
       }
@@ -224,6 +247,8 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
       // Invalidate relevant caches
       qc.invalidateQueries({ queryKey: productsQueryKey });
       qc.invalidateQueries({ queryKey: ordersQueryKey });
+      qc.invalidateQueries({ queryKey: ["order-product-picker"] });
+      qc.invalidateQueries({ queryKey: ["order-initial-products"] });
       // Reset form
       setCustomerName("");
       setVillage("");
