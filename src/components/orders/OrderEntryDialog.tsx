@@ -119,6 +119,10 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
   const createOrderMutation = useMutation({
     mutationFn: async () => {
       if (!customerName.trim()) throw new Error("কাস্টমারের নাম লিখুন");
+      if (!village.trim()) throw new Error("গ্রাম / এলাকা লিখুন");
+      if (!thana.trim()) throw new Error("থানা লিখুন");
+      if (!district.trim()) throw new Error("জেলা লিখুন");
+      if (!phone.trim()) throw new Error("মোবাইল নম্বর লিখুন");
       if (items.length === 0) throw new Error("কমপক্ষে একটি পণ্য সিলেক্ট করুন");
 
       // Verify stock availability
@@ -327,8 +331,9 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
 
             <div className="grid grid-cols-3 gap-2">
               <div className="space-y-1">
-                <Label className="text-xs">গ্রাম / এলাকা</Label>
+                <Label className="text-xs">গ্রাম / এলাকা *</Label>
                 <Input
+                  required
                   value={village}
                   onChange={(e) => setVillage(e.target.value)}
                   placeholder="গ্রাম"
@@ -336,8 +341,9 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">থানা</Label>
+                <Label className="text-xs">থানা *</Label>
                 <Input
+                  required
                   value={thana}
                   onChange={(e) => setThana(e.target.value)}
                   placeholder="থানা"
@@ -345,8 +351,9 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">জেলা</Label>
+                <Label className="text-xs">জেলা *</Label>
                 <Input
+                  required
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
                   placeholder="জেলা"
@@ -356,8 +363,10 @@ export function OrderEntryDialog({ open, onOpenChange, preselectedProduct }: Pro
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs">মোবাইল নম্বর (ঐচ্ছিক)</Label>
+              <Label className="text-xs">মোবাইল নম্বর *</Label>
               <Input
+                required
+                type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="01XXXXXXXXX"
