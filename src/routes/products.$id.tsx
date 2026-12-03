@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Heart, Package, Pencil, ShoppingBag } from "lucide-react";
+import { ArrowLeft, Download, Heart, Loader2, Package, Pencil, ShoppingBag } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OrderEntryDialog } from "@/components/orders/OrderEntryDialog";
@@ -32,6 +33,7 @@ function ProductDetailView() {
 
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
   const [liked, setLiked] = useState(false);
+  const [downloadingImage, setDownloadingImage] = useState(false);
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
 
@@ -88,6 +90,31 @@ function ProductDetailView() {
   const imageSrc = product.imageSrc || product.thumbSrc || null;
   const currentStock = Number(currentVariant.stock || 0);
 
+  const handleDownloadImage = async () => {
+    if (!imageSrc || downloadingImage) return;
+    setDownloadingImage(true);
+    try {
+      const res = await fetch(imageSrc);
+      if (!res.ok) throw new Error("Download failed");
+      const blob = await res.blob();
+      const ext = blob.type.split("/")[1]?.split(";")[0] || "jpg";
+      const safeName = (product.name || "product").replace(/[^\u0980-\u09FFa-zA-Z0-9_-]+/g, "_");
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = `${safeName}.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(blobUrl);
+      toast.success("ছবি ডাউনলোড হয়েছে");
+    } catch {
+      window.open(imageSrc, "_blank", "noopener,noreferrer");
+    } finally {
+      setDownloadingImage(false);
+    }
+  };
+
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#F7F5EE] pb-10 text-slate-800 shadow-2xl relative">
       {/* Dark Green Header Bar matching Phone 3 in Mockup */}
@@ -112,14 +139,32 @@ function ProductDetailView() {
             <Package className="size-16" />
           </div>
         )}
-        <button
-          type="button"
-          onClick={() => setLiked((v) => !v)}
-          aria-label="পছন্দ করুন"
-          className="absolute right-3 top-3 flex size-9 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-md hover:scale-105 transition"
-        >
-          <Heart className={`size-5 ${liked ? "fill-rose-500 text-rose-500" : "text-slate-600"}`} />
-        </button>
+        <div className="absolute right-3 top-3 flex items-center gap-2">
+          {imageSrc && (
+            <button
+              type="button"
+              onClick={handleDownloadImage}
+              disabled={downloadingImage}
+              title="ছবি ডাউনলোড করুন"
+              aria-label="ছবি ডাউনলোড করুন"
+              className="flex size-9 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-md hover:scale-105 hover:text-[#0B462B] transition disabled:opacity-60"
+            >
+              {downloadingImage ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Download className="size-4" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setLiked((v) => !v)}
+            aria-label="পছন্দ করুন"
+            className="flex size-9 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-md hover:scale-105 transition"
+          >
+            <Heart className={`size-5 ${liked ? "fill-rose-500 text-rose-500" : "text-slate-600"}`} />
+          </button>
+        </div>
       </div>
 
       {/* Product Info Body */}
