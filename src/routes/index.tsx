@@ -954,38 +954,67 @@ function ProductGridCard({ product: p }: { product: any }) {
         )}
       </div>
 
-      {/* Details */}
-      <div className="p-2.5 flex-1 flex flex-col justify-between space-y-1.5">
-        <div>
-          <h4 className="font-bold text-xs text-slate-800 line-clamp-1 leading-tight group-hover:text-[#0B462B] transition">
-            {p.name}
-          </h4>
-          {sizeLabel && (
-            <p className="text-[11px] text-slate-500 line-clamp-1">
-              {sizeLabel}
-            </p>
+        {/* Details */}
+        <div className="p-2.5 flex-1 flex flex-col justify-between space-y-1.5">
+          <div>
+            <h4 className="font-bold text-xs text-slate-800 line-clamp-1 leading-tight group-hover:text-[#0B462B] transition">
+              {p.name}
+            </h4>
+            {!(hasVariants && p.variants.length > 1) && sizeLabel && (
+              <p className="text-[11px] text-slate-500 line-clamp-1">
+                {sizeLabel}
+              </p>
+            )}
+          </div>
+
+          {hasVariants && p.variants.length > 1 ? (
+            <div className="space-y-1 pt-0.5">
+              {p.variants.slice(0, 2).map((v: any) => {
+                const vStock = Number(v.stock || 0);
+                return (
+                  <div key={v.id || v.size_label} className="flex items-center justify-between gap-1 text-[11px]">
+                    <span className="truncate text-slate-600 font-medium">
+                      {v.size_label}:{" "}
+                      <strong className="text-slate-900 tabular-nums">
+                        {formatTaka(Number(v.price || 0))}
+                      </strong>
+                    </span>
+                    <span
+                      className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded tabular-nums ${
+                        vStock <= 0
+                          ? "bg-[#DC2626] text-white"
+                          : vStock <= 5
+                            ? "bg-amber-500 text-white"
+                            : "bg-[#16794B] text-white"
+                      }`}
+                    >
+                      {formatNumber(vStock)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            /* Price and Stock Badge matching mockup */
+            <div className="flex items-center justify-between gap-1 pt-0.5">
+              <span className="font-display font-bold text-sm text-slate-900 tabular-nums">
+                {formatTaka(Number(displayPrice || 0))}
+              </span>
+
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
+                  stockCount <= 0
+                    ? "bg-[#DC2626] text-white"
+                    : stockCount <= 5
+                      ? "bg-amber-500 text-white"
+                      : "bg-[#16794B] text-white"
+                }`}
+              >
+                স্টক: {formatNumber(stockCount)}
+              </span>
+            </div>
           )}
         </div>
-
-        {/* Price and Stock Badge matching mockup */}
-        <div className="flex items-center justify-between gap-1 pt-0.5">
-          <span className="font-display font-bold text-sm text-slate-900 tabular-nums">
-            {formatTaka(Number(displayPrice || 0))}
-          </span>
-
-          <span
-            className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
-              stockCount <= 0
-                ? "bg-[#DC2626] text-white"
-                : stockCount <= 5
-                  ? "bg-amber-500 text-white"
-                  : "bg-[#16794B] text-white"
-            }`}
-          >
-            স্টক: {formatNumber(stockCount)}
-          </span>
-        </div>
-      </div>
     </Link>
   );
 }

@@ -65,10 +65,18 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
     },
   });
 
+  const isBedsheetCategory = (catId: string, catList: Category[] = categories) => {
+    const cat = catList.find((c) => c.id === catId);
+    if (!cat) return false;
+    const text = `${cat.name} ${cat.slug}`.toLowerCase();
+    return text.includes("বেডশিট") || text.includes("bedsheet") || text.includes("bed-sheet") || text.includes("bedshit");
+  };
+
   useEffect(() => {
     if (!open) return;
+    const initialCatId = (product as any)?.category_id ?? (categories[0]?.id || "");
     setName(product?.name ?? "");
-    setCategoryId((product as any)?.category_id ?? (categories[0]?.id || ""));
+    setCategoryId(initialCatId);
     setDescription((product as any)?.description ?? "");
     setNote(product?.note ?? "");
     setFile(null);
@@ -87,14 +95,48 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
         }))
       );
     } else if (product) {
-      // Fallback
+      // Fallback (also check legacy price_no_kol)
+      const list: VariantRow[] = [
+        {
+          size_label: product.price_no_kol != null ? "কোল সহ" : "স্ট্যান্ডার্ড",
+          price: String(product.price || 0),
+          stock: String(product.stock || 0),
+        },
+      ];
+      if (product.price_no_kol != null) {
+        list.push({
+          size_label: "কোল ছাড়া",
+          price: String(product.price_no_kol || 0),
+          stock: String(product.stock_no_kol || 0),
+        });
+      }
+      setVariants(list);
+    } else if (isBedsheetCategory(initialCatId, categories)) {
       setVariants([
-        { size_label: "স্ট্যান্ডার্ড", price: String(product.price || 0), stock: String(product.stock || 0) },
+        { size_label: "কোল সহ", price: "", stock: "" },
+        { size_label: "কোল ছাড়া", price: "", stock: "" },
       ]);
     } else {
       setVariants([{ size_label: "স্ট্যান্ডার্ড", price: "", stock: "" }]);
     }
   }, [open, product, categories]);
+
+  const handleCategoryChange = (newCatId: string) => {
+    setCategoryId(newCatId);
+    if (!product && isBedsheetCategory(newCatId)) {
+      const isUntouchedDefault =
+        variants.length === 1 &&
+        variants[0].size_label === "স্ট্যান্ডার্ড" &&
+        !variants[0].price &&
+        !variants[0].stock;
+      if (isUntouchedDefault) {
+        setVariants([
+          { size_label: "কোল সহ", price: "", stock: "" },
+          { size_label: "কোল ছাড়া", price: "", stock: "" },
+        ]);
+      }
+    }
+  };
 
   useEffect(() => {
     if (!file) return;
@@ -149,7 +191,8 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       }
 
       const firstPrice = Number(variants[0].price || 0);
-      const firstStock = Number(variants[0].stock || 0);
+      const totalVariantStock = variants.reduce((sum, v) => sum + Number(v.stock || 0), 0);
+      const noKolVariant = variants.find((v) => v.size_label.trim() === "কোল ছাড়া");
 
       const payload = {
         name: trimmed,
@@ -157,7 +200,9 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
         description: description.trim() || null,
         note: note.trim() || null,
         price: firstPrice,
-        stock: firstStock,
+        stock: totalVariantStock,
+        price_no_kol: noKolVariant ? Number(noKolVariant.price || 0) : null,
+        stock_no_kol: noKolVariant ? Number(noKolVariant.stock || 0) : 0,
         image_url: imagePath,
       };
 
@@ -388,7 +433,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
                 ) : (
                   <select
                     value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
                     className="w-full h-10 px-3 rounded-lg border border-[#E5E1D5] bg-white text-sm"
                   >
                     <option value="">ক্যাটাগরি নির্বাচন করুন</option>
@@ -405,13 +450,29 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
 
           {/* Dynamic Variants: Sizes, Price & Stock */}
           <fieldset className="space-y-2.5 rounded-xl border p-3 bg-muted/20">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <legend className="px-1 text-xs font-bold text-slate-700 uppercase">
                 সাইজ / ভ্যারিয়েন্ট ও স্টক
               </legend>
-              <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={addVariantRow}>
-                <Plus className="size-3.5 mr-1" /> সাইজ যোগ
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px] border-[#0B462B]/30 text-[#0B462B] hover:bg-emerald-50"
+                  onClick={() =>
+                    setVariants([
+                      { size_label: "কোল সহ", price: "", stock: "" },
+                      { size_label: "কোল ছাড়া", price: "", stock: "" },
+                    ])
+                  }
+                >
+                  কোল সহ / ছাড়া
+                </Button>
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={addVariantRow}>
+                  <Plus className="size-3.5 mr-1" /> সাইজ যোগ
+                </Button>
+              </div>
             </div>
 
             <div className="space-y-2">
