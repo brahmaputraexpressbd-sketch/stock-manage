@@ -40,7 +40,7 @@ import {
   productsQueryKey,
   resolveProductImages,
 } from "@/lib/products";
-import { totalStock, needsRestock } from "@/lib/catalog";
+import { totalStock, needsRestock, variantsOf } from "@/lib/catalog";
 import { useAuthSession, logout } from "@/lib/auth-session";
 import { categoriesQueryKey, ordersQueryKey, employeesQueryKey, type Category } from "@/lib/types";
 
@@ -84,20 +84,39 @@ export function BrahmaputraHome() {
   const { data: products = [], isLoading: loadingProducts, refetch } = useQuery({
     queryKey: productsQueryKey,
     queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("products")
-        .select(
-          `
-          *,
-          category:category_id(*),
-          variants:product_variants(*)
-        `,
-        )
-        .order("created_at", { ascending: false });
-      if (error) {
+      const [prodRes, varRes, catRes] = await Promise.all([
+        (supabase as any).from("products").select("*").order("created_at", { ascending: false }),
+        (supabase as any).from("product_variants").select("*"),
+        (supabase as any).from("categories").select("*"),
+      ]);
+
+      if (prodRes.error) {
         return fetchProducts();
       }
-      return resolveProductImages(data ?? []);
+
+      const rawProducts = (prodRes.data ?? []) as any[];
+      const allVariants = (varRes.data ?? []) as any[];
+      const allCategories = (catRes.data ?? []) as any[];
+
+      const variantsByProduct = new Map<string, any[]>();
+      for (const v of allVariants) {
+        const list = variantsByProduct.get(v.product_id) ?? [];
+        list.push(v);
+        variantsByProduct.set(v.product_id, list);
+      }
+
+      const categoriesById = new Map<string, any>();
+      for (const c of allCategories) {
+        categoriesById.set(c.id, c);
+      }
+
+      const enriched = rawProducts.map((p) => ({
+        ...p,
+        variants: variantsByProduct.get(p.id) ?? [],
+        category: p.category_id ? (categoriesById.get(p.category_id) ?? null) : null,
+      }));
+
+      return resolveProductImages(enriched);
     },
   });
 
@@ -198,6 +217,34 @@ export function BrahmaputraHome() {
   );
   const lowStockCount = lowStockProducts.length;
   const totalAlertCount = lowStockCount + (isAdmin ? pendingEmployees.length : 0);
+
+  // Bedsheet stock breakdown: কোল সহ vs কোল ছাড়া
+  const bedsheetStockSummary = useMemo(() => {
+    let kolSoho = 0;
+    let kolChara = 0;
+    let hasBedsheetVariants = false;
+
+    for (const p of products as any[]) {
+      if (p.variants && p.variants.length > 0) {
+        for (const v of p.variants) {
+          const label = (v.size_label || "").trim();
+          if (label.includes("কোল সহ")) {
+            kolSoho += Number(v.stock || 0);
+            hasBedsheetVariants = true;
+          } else if (label.includes("কোল ছাড়া")) {
+            kolChara += Number(v.stock || 0);
+            hasBedsheetVariants = true;
+          }
+        }
+      } else if (p.price_no_kol != null) {
+        kolSoho += Number(p.stock || 0);
+        kolChara += Number(p.stock_no_kol || 0);
+        hasBedsheetVariants = true;
+      }
+    }
+
+    return { kolSoho, kolChara, hasBedsheetVariants };
+  }, [products]);
 
   // Pick a featured product image for the home hero banner if available
   const heroImageSrc = useMemo(() => {
@@ -431,6 +478,24 @@ export function BrahmaputraHome() {
             </button>
           </section>
 
+          {/* Bedsheet Stock Summary: কোল সহ vs কোল ছাড়া */}
+          {bedsheetStockSummary.hasBedsheetVariants && (
+            <section className="grid grid-cols-2 gap-2.5">
+              <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-[#EAE6DA] shadow-card flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-600">কোল সহ</span>
+                <span className="text-sm font-bold text-[#0B462B] tabular-nums">
+                  {formatNumber(bedsheetStockSummary.kolSoho)} পিস
+                </span>
+              </div>
+              <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-[#EAE6DA] shadow-card flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-600">কোল ছাড়া</span>
+                <span className="text-sm font-bold text-[#B87A1E] tabular-nums">
+                  {formatNumber(bedsheetStockSummary.kolChara)} পিস
+                </span>
+              </div>
+            </section>
+          )}
+
           {/* দ্রুত অ্যাক্সেস (Quick Access — 4 Tiles for Admin, 2 Tiles for Employee) */}
           <section className="space-y-2.5 pt-1">
             <h3 className="text-sm font-bold text-slate-800 px-0.5">
@@ -632,6 +697,24 @@ export function BrahmaputraHome() {
               </button>
             ))}
           </div>
+
+          {/* Bedsheet Stock Breakdown Bar in Product List */}
+          {bedsheetStockSummary.hasBedsheetVariants && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="bg-white rounded-xl px-3 py-2 border border-[#EAE6DA] flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-600">মোট কোল সহ:</span>
+                <span className="font-bold text-[#0B462B] tabular-nums">
+                  {formatNumber(bedsheetStockSummary.kolSoho)} পিস
+                </span>
+              </div>
+              <div className="bg-white rounded-xl px-3 py-2 border border-[#EAE6DA] flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-600">মোট কোল ছাড়া:</span>
+                <span className="font-bold text-[#B87A1E] tabular-nums">
+                  {formatNumber(bedsheetStockSummary.kolChara)} পিস
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* 2-Column Product Grid */}
           {loadingProducts ? (
@@ -921,15 +1004,7 @@ export function BrahmaputraHome() {
 }
 
 function ProductGridCard({ product: p }: { product: any }) {
-  const stockCount = totalStock(p);
-  const hasVariants = p.variants && p.variants.length > 0;
-  const firstVar = hasVariants ? p.variants[0] : null;
-  const displayPrice = firstVar ? firstVar.price : p.price;
-  const sizeLabel = firstVar
-    ? `(${firstVar.size_label})`
-    : p.category?.name
-      ? `(${p.category.name})`
-      : "";
+  const variants = variantsOf(p);
   const imgSrc = p.thumbSrc ?? p.imageSrc;
 
   return (
@@ -954,67 +1029,44 @@ function ProductGridCard({ product: p }: { product: any }) {
         )}
       </div>
 
-        {/* Details */}
-        <div className="p-2.5 flex-1 flex flex-col justify-between space-y-1.5">
-          <div>
-            <h4 className="font-bold text-xs text-slate-800 line-clamp-1 leading-tight group-hover:text-[#0B462B] transition">
-              {p.name}
-            </h4>
-            {!(hasVariants && p.variants.length > 1) && sizeLabel && (
-              <p className="text-[11px] text-slate-500 line-clamp-1">
-                {sizeLabel}
-              </p>
-            )}
-          </div>
+      {/* Details */}
+      <div className="p-2.5 flex-1 flex flex-col justify-between space-y-1.5">
+        <h4 className="font-bold text-xs text-slate-800 line-clamp-1 leading-tight group-hover:text-[#0B462B] transition">
+          {p.name}
+        </h4>
 
-          {hasVariants && p.variants.length > 1 ? (
-            <div className="space-y-1 pt-0.5">
-              {p.variants.slice(0, 2).map((v: any) => {
-                const vStock = Number(v.stock || 0);
-                return (
-                  <div key={v.id || v.size_label} className="flex items-center justify-between gap-1 text-[11px]">
-                    <span className="truncate text-slate-600 font-medium">
-                      {v.size_label}:{" "}
-                      <strong className="text-slate-900 tabular-nums">
-                        {formatTaka(Number(v.price || 0))}
-                      </strong>
-                    </span>
-                    <span
-                      className={`shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded tabular-nums ${
-                        vStock <= 0
-                          ? "bg-[#DC2626] text-white"
-                          : vStock <= 5
-                            ? "bg-amber-500 text-white"
-                            : "bg-[#16794B] text-white"
-                      }`}
-                    >
-                      {formatNumber(vStock)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* Price and Stock Badge matching mockup */
-            <div className="flex items-center justify-between gap-1 pt-0.5">
-              <span className="font-display font-bold text-sm text-slate-900 tabular-nums">
-                {formatTaka(Number(displayPrice || 0))}
-              </span>
-
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums ${
-                  stockCount <= 0
-                    ? "bg-[#DC2626] text-white"
-                    : stockCount <= 5
-                      ? "bg-amber-500 text-white"
-                      : "bg-[#16794B] text-white"
-                }`}
-              >
-                স্টক: {formatNumber(stockCount)}
-              </span>
-            </div>
+        <div className="space-y-1 pt-0.5">
+          {variants.slice(0, 3).map((v) => {
+            const vStock = Number(v.stock || 0);
+            return (
+              <div key={v.key} className="flex items-center justify-between gap-1 text-[11px]">
+                <span className="truncate text-slate-600 font-medium">
+                  {v.label}:{" "}
+                  <strong className="text-slate-900 tabular-nums">
+                    {formatTaka(Number(v.price || 0))}
+                  </strong>
+                </span>
+                <span
+                  className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums ${
+                    vStock <= 0
+                      ? "bg-[#DC2626] text-white"
+                      : vStock <= 5
+                        ? "bg-amber-500 text-white"
+                        : "bg-[#16794B] text-white"
+                  }`}
+                >
+                  {formatNumber(vStock)}
+                </span>
+              </div>
+            );
+          })}
+          {variants.length > 3 && (
+            <p className="text-[10px] font-semibold text-[#0B462B]">
+              +{formatNumber(variants.length - 3)}টি আরও সাইজ
+            </p>
           )}
         </div>
+      </div>
     </Link>
   );
 }

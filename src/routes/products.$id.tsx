@@ -40,20 +40,17 @@ function ProductDetailView() {
   const { data: product, isLoading, isError, refetch } = useQuery({
     queryKey: productQueryKey(id),
     queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("products")
-        .select(
-          `
-          *,
-          category:category_id(*),
-          variants:product_variants(*)
-        `,
-        )
-        .eq("id", id)
-        .maybeSingle();
-      if (error) return fetchProduct(id);
-      if (!data) return null;
-      const [resolved] = await resolveProductImages([data]);
+      const [prodRes, varRes] = await Promise.all([
+        (supabase as any).from("products").select("*").eq("id", id).maybeSingle(),
+        (supabase as any).from("product_variants").select("*").eq("product_id", id),
+      ]);
+      if (prodRes.error) return fetchProduct(id);
+      if (!prodRes.data) return null;
+      const enriched = {
+        ...prodRes.data,
+        variants: varRes.data ?? [],
+      };
+      const [resolved] = await resolveProductImages([enriched]);
       return resolved;
     },
   });
