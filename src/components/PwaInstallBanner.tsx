@@ -17,7 +17,7 @@ export function PwaInstallBanner() {
           alt="ব্রহ্মপুত্র Express"
           width={32}
           height={32}
-          className="size-8 shrink-0 rounded-lg object-cover"
+          className="size-8 shrink-0 rounded-full object-cover"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-bold text-slate-800">

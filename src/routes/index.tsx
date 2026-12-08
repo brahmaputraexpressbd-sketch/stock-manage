@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { fallback, zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   Search,
   Menu,
@@ -24,10 +25,23 @@ import {
   ChevronRight,
   Calendar,
   MapPin,
+  Heart,
+  Users,
+  UserCheck,
+  UserX,
+  Layers,
+  Warehouse,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { BrandLogo } from "@/components/BrandLogo";
+import { BusinessOverviewCard } from "@/components/BusinessOverviewCard";
 import { LowStockAlertDialog } from "@/components/LowStockAlertDialog";
 import { ProductDialog } from "@/components/products/ProductDialog";
 import { OrderEntryDialog } from "@/components/orders/OrderEntryDialog";
@@ -42,6 +56,8 @@ import {
 } from "@/lib/products";
 import { totalStock, needsRestock, variantsOf } from "@/lib/catalog";
 import { useAuthSession, logout } from "@/lib/auth-session";
+import { useFavorites } from "@/lib/favorites";
+import { useUserProfile } from "@/lib/profile";
 import { categoriesQueryKey, ordersQueryKey, employeesQueryKey, type Category } from "@/lib/types";
 
 const searchSchema = z.object({
@@ -68,6 +84,7 @@ export const Route = createFileRoute("/")({
 const MY_ORDERS_PAGE_SIZE = 15;
 
 export function BrahmaputraHome() {
+  const qc = useQueryClient();
   const { session, isAdmin, userName } = useAuthSession();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/" });
@@ -79,6 +96,10 @@ export function BrahmaputraHome() {
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
   const [lowStockOpen, setLowStockOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const { favoriteIds, favoriteCount, isFavorite, toggleFavorite } = useFavorites();
+  const { profile } = useUserProfile();
 
   // Queries
   const { data: products = [], isLoading: loadingProducts, refetch } = useQuery({
@@ -136,7 +157,9 @@ export function BrahmaputraHome() {
     queryKey: [...ordersQueryKey, isAdmin ? "all" : session?.employeeDbId ?? "none"],
     queryFn: async () => {
       if (!isAdmin && !session?.employeeDbId) return [];
-      let q = (supabase as any).from("orders").select("id, total_amount, created_at");
+      let q = (supabase as any)
+        .from("orders")
+        .select("id, total_amount, status, notes, created_at, items:order_items(quantity)");
       if (!isAdmin && session?.employeeDbId) {
         q = q.eq("employee_id", session.employeeDbId);
       }
@@ -202,15 +225,22 @@ export function BrahmaputraHome() {
     refetchInterval: 15000,
   });
 
+  const employeeStatusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: "approved" | "rejected" }) => {
+      const { error } = await (supabase as any)
+        .from("employees")
+        .update({ status })
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: (_, { status }) => {
+      toast.success(status === "approved" ? "এমপ্লয়ী অ্যাপ্রুভ হয়েছে!" : "রিকোয়েস্ট রিজেক্ট হয়েছে");
+      qc.invalidateQueries({ queryKey: employeesQueryKey });
+    },
+    onError: () => toast.error("আপডেট করা যায়নি"),
+  });
+
   // Calculations
-  const today = new Date().toISOString().slice(0, 10);
-  const todaySalesCount = orders.filter(
-    (o: any) => o.created_at?.slice(0, 10) === today,
-  ).length;
-  const totalSalesRevenue = orders.reduce(
-    (sum: number, o: any) => sum + Number(o.total_amount || 0),
-    0,
-  );
   const lowStockProducts = useMemo(
     () => products.filter(needsRestock),
     [products],
@@ -218,33 +248,26 @@ export function BrahmaputraHome() {
   const lowStockCount = lowStockProducts.length;
   const totalAlertCount = lowStockCount + (isAdmin ? pendingEmployees.length : 0);
 
-  // Bedsheet stock breakdown: কোল সহ vs কোল ছাড়া
-  const bedsheetStockSummary = useMemo(() => {
-    let kolSoho = 0;
-    let kolChara = 0;
-    let hasBedsheetVariants = false;
+  const employeeTodayOrdersCount = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, "0");
+    const d = String(now.getDate()).padStart(2, "0");
+    const todayLocal = `${y}-${m}-${d}`;
+    return orders.filter((o: any) => {
+      if (!o.created_at || o.status === "cancelled") return false;
+      const dt = new Date(o.created_at);
+      const oy = dt.getFullYear();
+      const om = String(dt.getMonth() + 1).padStart(2, "0");
+      const od = String(dt.getDate()).padStart(2, "0");
+      return `${oy}-${om}-${od}` === todayLocal;
+    }).length;
+  }, [orders]);
 
-    for (const p of products as any[]) {
-      if (p.variants && p.variants.length > 0) {
-        for (const v of p.variants) {
-          const label = (v.size_label || "").trim();
-          if (label.includes("কোল সহ")) {
-            kolSoho += Number(v.stock || 0);
-            hasBedsheetVariants = true;
-          } else if (label.includes("কোল ছাড়া")) {
-            kolChara += Number(v.stock || 0);
-            hasBedsheetVariants = true;
-          }
-        }
-      } else if (p.price_no_kol != null) {
-        kolSoho += Number(p.stock || 0);
-        kolChara += Number(p.stock_no_kol || 0);
-        hasBedsheetVariants = true;
-      }
-    }
-
-    return { kolSoho, kolChara, hasBedsheetVariants };
-  }, [products]);
+  const totalStockPieces = useMemo(
+    () => products.reduce((sum: number, p: any) => sum + totalStock(p), 0),
+    [products],
+  );
 
   // Pick a featured product image for the home hero banner if available
   const heroImageSrc = useMemo(() => {
@@ -255,9 +278,15 @@ export function BrahmaputraHome() {
   // Filter products by search & category
   const query = search.q.trim().toLowerCase();
   const selectedCat = search.cat;
+  const [selectedVariant, setSelectedVariant] = useState<string>("all");
+
+  useEffect(() => {
+    setSelectedVariant("all");
+  }, [selectedCat]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((p: any) => {
+      if (favoritesOnly && !favoriteIds.includes(p.id)) return false;
       const matchesSearch = !query || p.name.toLowerCase().includes(query);
       const matchesCat =
         selectedCat === "all" ||
@@ -266,7 +295,33 @@ export function BrahmaputraHome() {
         (selectedCat === "bedsheet" && p.name.includes("বেডশিট"));
       return matchesSearch && matchesCat;
     });
-  }, [products, query, selectedCat]);
+  }, [products, query, selectedCat, favoritesOnly, favoriteIds]);
+
+  // Dynamic variant stock breakdown for currently filtered category/products
+  const filteredVariantSummary = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const p of filteredProducts as any[]) {
+      for (const v of variantsOf(p)) {
+        const label = (v.label || "স্ট্যান্ডার্ড").trim();
+        totals.set(label, (totals.get(label) ?? 0) + Number(v.stock || 0));
+      }
+    }
+    return Array.from(totals.entries()).map(([label, stock]) => ({ label, stock }));
+  }, [filteredProducts]);
+
+  const activeVariantStock = useMemo(() => {
+    if (selectedVariant === "all") {
+      return filteredVariantSummary.reduce((sum, item) => sum + item.stock, 0);
+    }
+    return filteredVariantSummary.find((item) => item.label === selectedVariant)?.stock ?? 0;
+  }, [filteredVariantSummary, selectedVariant]);
+
+  const displayedProducts = useMemo(() => {
+    if (selectedVariant === "all") return filteredProducts;
+    return filteredProducts.filter((p: any) =>
+      variantsOf(p).some((v) => (v.label || "স্ট্যান্ডার্ড").trim() === selectedVariant),
+    );
+  }, [filteredProducts, selectedVariant]);
 
   const openProductsTab = () => {
     setActiveTab("products");
@@ -274,7 +329,7 @@ export function BrahmaputraHome() {
   };
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-[#F7F5EE] text-slate-800 pb-24 shadow-2xl relative font-sans">
+    <div className="mx-auto min-h-screen max-w-md bg-[#F7F5EE] text-slate-800 pb-24 shadow-2xl relative font-sans overflow-x-hidden">
       {/* 1. Top App Bar - Deep Forest Green matching mockup */}
       <header className="sticky top-0 z-30 bg-[#0B462B] px-4 py-3 text-white shadow-md">
         <div className="flex items-center justify-between">
@@ -287,18 +342,16 @@ export function BrahmaputraHome() {
             >
               <ArrowLeft className="size-5 text-white" />
             </button>
-          ) : isAdmin ? (
+          ) : (
             <button
               type="button"
               className="rounded-full p-1.5 hover:bg-white/10 transition"
-              onClick={() => navigate({ to: "/admin" })}
-              title="অ্যাডমিন প্যানেল"
+              onClick={() => setSidebarOpen(true)}
+              title="মেনু"
               aria-label="মেনু"
             >
               <Menu className="size-6 text-emerald-100" />
             </button>
-          ) : (
-            <div className="size-9" aria-hidden="true" />
           )}
 
           {activeTab === "products" ? (
@@ -333,22 +386,37 @@ export function BrahmaputraHome() {
       {activeTab === "home" ? (
         /* ==================== SCREEN 1: HOME DASHBOARD ==================== */
         <div className="p-4 space-y-4">
-          {/* Welcome Profile Greeting Row (on warm cream background as in mockup) */}
-          <section className="flex items-center justify-between px-1 pt-0.5">
-            <div className="flex items-center gap-3">
-              <div className="size-12 rounded-full bg-[#E6ECE6] border-2 border-[#0B462B]/20 flex items-center justify-center overflow-hidden shadow-xs">
-                <span className="text-2xl" aria-hidden="true">
-                  🌿
-                </span>
+          {/* Welcome Profile Greeting Row (clickable to open /profile page) */}
+          <section className="flex items-center justify-between gap-2 px-1 pt-0.5">
+            <button
+              type="button"
+              onClick={() => navigate({ to: "/profile" })}
+              className="flex items-center gap-3 min-w-0 text-left group rounded-xl p-1 -m-1 hover:bg-white/70 transition"
+              title="প্রোফাইল দেখুন"
+            >
+              <div className="size-12 shrink-0 rounded-full bg-[#E6ECE6] border-2 border-[#0B462B]/20 flex items-center justify-center overflow-hidden shadow-xs group-hover:border-[#0B462B]/50 transition">
+                {profile.avatarDataUrl ? (
+                  <img
+                    src={profile.avatarDataUrl}
+                    alt={profile.displayName}
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <span className="text-2xl" aria-hidden="true">
+                    🌿
+                  </span>
+                )}
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs text-slate-500 leading-tight">স্বাগতম,</p>
-                <h2 className="text-lg font-bold text-slate-900 leading-tight">
-                  {userName || (isAdmin ? "Admin" : "ব্যবহারকারী")}
+                <h2 className="text-lg font-bold text-slate-900 leading-tight truncate group-hover:text-[#0B462B] transition">
+                  {profile.displayName || userName || (isAdmin ? "Admin" : "ব্যবহারকারী")}
                 </h2>
-                <p className="text-[11px] text-slate-500">Today&apos;s Overview</p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {isAdmin ? "ব্যবসার সার্বিক হিসাব" : "আজকের কাজ ও স্টক"}
+                </p>
               </div>
-            </div>
+            </button>
 
             <div className="flex items-center gap-1.5">
               {isAdmin && (
@@ -375,123 +443,116 @@ export function BrahmaputraHome() {
             </div>
           </section>
 
-          {/* Pending Employee Request Alert Banner for Admin */}
+          {/* Pending Employee Request Alert Card for Admin (with inline Approve/Reject) */}
           {isAdmin && pendingEmployees.length > 0 && (
-            <Link
-              to="/admin/employees"
-              className="flex items-center justify-between gap-2 rounded-2xl border border-amber-300/80 bg-amber-50 px-3.5 py-2.5 text-xs shadow-2xs hover:bg-amber-100/80 transition"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[11px]">
-                  {formatNumber(pendingEmployees.length)}
-                </span>
-                <span className="font-semibold text-amber-950 truncate">
-                  নতুন এমপ্লয়ী অনুমোদনের অপেক্ষায়
-                </span>
+            <section className="rounded-2xl border border-amber-300/80 bg-amber-50 p-3.5 space-y-2.5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white font-bold text-[11px]">
+                    {formatNumber(pendingEmployees.length)}
+                  </span>
+                  <span className="font-bold text-amber-950 truncate">
+                    নতুন এমপ্লয়ী জয়েন রিকোয়েস্ট
+                  </span>
+                </div>
+                <Link
+                  to="/admin/employees"
+                  className="shrink-0 font-bold text-[#0B462B] hover:underline"
+                >
+                  সব দেখুন →
+                </Link>
               </div>
-              <span className="shrink-0 font-bold text-[#0B462B]">দেখুন →</span>
-            </Link>
+
+              <div className="space-y-1.5">
+                {pendingEmployees.map((emp: any) => (
+                  <div
+                    key={emp.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-white px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">{emp.name}</p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        কোড: <span className="font-semibold text-slate-700">{emp.employee_id}</span>
+                        {emp.phone ? ` · ${emp.phone}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={employeeStatusMutation.isPending}
+                        onClick={() =>
+                          employeeStatusMutation.mutate({ id: emp.id, status: "approved" })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 transition"
+                      >
+                        <UserCheck className="size-3.5" />
+                        <span>অ্যাপ্রুভ</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={employeeStatusMutation.isPending}
+                        onClick={() =>
+                          employeeStatusMutation.mutate({ id: emp.id, status: "rejected" })
+                        }
+                        className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 disabled:opacity-50 transition"
+                        title="রিজেক্ট করুন"
+                        aria-label="রিজেক্ট করুন"
+                      >
+                        <UserX className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
-          {/* 2x2 Metric Stats Grid (Icon on left, text on right — exact mockup layout) */}
-          <section className="grid grid-cols-2 gap-3">
-            {/* Card 1: মোট পণ্য */}
-            <button
-              type="button"
-              onClick={openProductsTab}
-              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
-            >
-              <div className="size-11 shrink-0 rounded-xl bg-[#FDF4E3] text-[#B87A1E] flex items-center justify-center">
-                <Package className="size-6" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-slate-500 truncate">
-                  মোট পণ্য
-                </p>
-                <p className="text-xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">
-                  {formatNumber(products.length)}
-                </p>
-              </div>
-            </button>
+          {/* Admin: Full Business Overview with View More | Employee: Only essential work/stock info */}
+          {isAdmin ? (
+            <BusinessOverviewCard
+              products={products}
+              orders={orders}
+              onOpenProducts={openProductsTab}
+              onOpenOrders={() => navigate({ to: "/admin/orders" })}
+              onOpenLowStock={() => setLowStockOpen(true)}
+              defaultPreset="today"
+              collapsible
+            />
+          ) : (
+            <section className="rounded-2xl border border-[#EAE6DA] bg-white p-3 shadow-card">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("my-orders")}
+                  className="rounded-xl bg-[#EAF4EE]/60 px-2 py-2.5 hover:bg-[#EAF4EE] transition"
+                >
+                  <p className="text-[10px] font-semibold text-slate-500">আজকের অর্ডার</p>
+                  <p className="mt-0.5 text-base font-bold text-[#0B462B] tabular-nums">
+                    {formatNumber(employeeTodayOrdersCount)}টি
+                  </p>
+                </button>
 
-            {/* Card 2: আজকের বিক্রি */}
-            <button
-              type="button"
-              onClick={() => {
-                if (isAdmin) navigate({ to: "/admin/orders" });
-                else setActiveTab("my-orders");
-              }}
-              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
-            >
-              <div className="size-11 shrink-0 rounded-xl bg-[#EAF4EE] text-[#0B462B] flex items-center justify-center">
-                <ShoppingCart className="size-6" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-slate-500 truncate">
-                  আজকের বিক্রি
-                </p>
-                <p className="text-xl font-bold text-slate-900 tabular-nums leading-tight mt-0.5">
-                  {formatNumber(todaySalesCount)}
-                </p>
-              </div>
-            </button>
+                <button
+                  type="button"
+                  onClick={openProductsTab}
+                  className="rounded-xl bg-[#FDF4E3]/70 px-2 py-2.5 hover:bg-[#FDF4E3] transition"
+                >
+                  <p className="text-[10px] font-semibold text-slate-500">মোট স্টক</p>
+                  <p className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
+                    {formatNumber(totalStockPieces)} পিস
+                  </p>
+                </button>
 
-            {/* Card 3: কম স্টক */}
-            <button
-              type="button"
-              onClick={() => setLowStockOpen(true)}
-              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-rose-300 transition"
-            >
-              <div className="size-11 shrink-0 rounded-xl bg-[#FEECEB] text-[#DC2626] flex items-center justify-center">
-                <AlertTriangle className="size-6" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-slate-500 truncate">
-                  কম স্টক
-                </p>
-                <p className="text-xl font-bold text-[#DC2626] tabular-nums leading-tight mt-0.5">
-                  {formatNumber(lowStockCount)}
-                </p>
-              </div>
-            </button>
-
-            {/* Card 4: মোট বিক্রি */}
-            <button
-              type="button"
-              onClick={() => {
-                if (isAdmin) navigate({ to: "/admin/orders" });
-                else setActiveTab("my-orders");
-              }}
-              className="bg-white rounded-2xl p-3.5 shadow-card border border-[#EAE6DA] flex items-center gap-3 text-left hover:border-[#0B462B]/30 transition"
-            >
-              <div className="size-11 shrink-0 rounded-xl bg-[#EAF4EE] text-[#16794B] flex items-center justify-center">
-                <TrendingUp className="size-6" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-slate-500 truncate">
-                  মোট বিক্রি
-                </p>
-                <p className="text-base font-bold text-slate-900 tabular-nums truncate leading-tight mt-0.5">
-                  {formatTaka(totalSalesRevenue)}
-                </p>
-              </div>
-            </button>
-          </section>
-
-          {/* Bedsheet Stock Summary: কোল সহ vs কোল ছাড়া */}
-          {bedsheetStockSummary.hasBedsheetVariants && (
-            <section className="grid grid-cols-2 gap-2.5">
-              <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-[#EAE6DA] shadow-card flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">কোল সহ</span>
-                <span className="text-sm font-bold text-[#0B462B] tabular-nums">
-                  {formatNumber(bedsheetStockSummary.kolSoho)} পিস
-                </span>
-              </div>
-              <div className="bg-white rounded-2xl px-3.5 py-2.5 border border-[#EAE6DA] shadow-card flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">কোল ছাড়া</span>
-                <span className="text-sm font-bold text-[#B87A1E] tabular-nums">
-                  {formatNumber(bedsheetStockSummary.kolChara)} পিস
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setLowStockOpen(true)}
+                  className="rounded-xl bg-[#FEECEB]/70 px-2 py-2.5 hover:bg-[#FEECEB] transition"
+                >
+                  <p className="text-[10px] font-semibold text-slate-500">কম স্টক</p>
+                  <p className="mt-0.5 text-base font-bold text-[#DC2626] tabular-nums">
+                    {formatNumber(lowStockCount)}টি
+                  </p>
+                </button>
               </div>
             </section>
           )}
@@ -545,7 +606,7 @@ export function BrahmaputraHome() {
 
                   <button
                     type="button"
-                    onClick={() => navigate({ to: "/admin" })}
+                    onClick={() => navigate({ to: "/admin/settings" })}
                     className="flex flex-col items-center justify-center gap-1.5 py-3 px-1.5 bg-white rounded-2xl border border-[#EAE6DA] shadow-card hover:border-[#0B462B]/40 transition text-center"
                   >
                     <div className="size-10 rounded-xl bg-[#F3F6F4] text-[#0B462B] flex items-center justify-center">
@@ -602,7 +663,18 @@ export function BrahmaputraHome() {
           <section className="space-y-2.5 pt-1">
             <div className="flex items-center justify-between px-0.5">
               <h3 className="text-sm font-bold text-slate-800">সাম্প্রতিক পণ্য</h3>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFavoritesOnly(true);
+                    openProductsTab();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition"
+                >
+                  <Heart className="size-3 fill-rose-500 text-rose-500" />
+                  <span>প্রিয় ({formatNumber(favoriteCount)})</span>
+                </button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -614,7 +686,10 @@ export function BrahmaputraHome() {
                 </Button>
                 <button
                   type="button"
-                  onClick={openProductsTab}
+                  onClick={() => {
+                    setFavoritesOnly(false);
+                    openProductsTab();
+                  }}
                   className="text-xs font-bold text-[#0B462B] hover:underline"
                 >
                   সব দেখুন →
@@ -634,7 +709,12 @@ export function BrahmaputraHome() {
             ) : (
               <div className="grid grid-cols-2 gap-3">
                 {products.slice(0, 4).map((p: any) => (
-                  <ProductGridCard key={p.id} product={p} />
+                  <ProductGridCard
+                    key={p.id}
+                    product={p}
+                    liked={isFavorite(p.id)}
+                    onToggleFavorite={() => toggleFavorite(p.id)}
+                  />
                 ))}
               </div>
             )}
@@ -659,16 +739,29 @@ export function BrahmaputraHome() {
             />
           </div>
 
-          {/* Category Filter Pills (সব, বেডশিট, কুইল্ট, নারী পোষাক...) */}
+          {/* Category Filter Pills (সব, প্রিয়, বেডশিট, কুইল্ট...) */}
           <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
             <button
               type="button"
-              onClick={() =>
+              onClick={() => setFavoritesOnly((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                favoritesOnly
+                  ? "bg-rose-600 text-white shadow-xs"
+                  : "bg-white text-rose-600 border border-rose-200 hover:bg-rose-50"
+              }`}
+            >
+              <Heart className={`size-3.5 ${favoritesOnly ? "fill-white text-white" : "fill-rose-500 text-rose-500"}`} />
+              <span>প্রিয় ({formatNumber(favoriteCount)})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFavoritesOnly(false);
                 navigate({
                   search: (prev) => ({ ...prev, cat: "all", page: 1 }),
                   replace: true,
-                })
-              }
+                });
+              }}
               className={`rounded-full px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                 selectedCat === "all"
                   ? "bg-[#0B462B] text-white shadow-xs"
@@ -698,20 +791,29 @@ export function BrahmaputraHome() {
             ))}
           </div>
 
-          {/* Bedsheet Stock Breakdown Bar in Product List */}
-          {bedsheetStockSummary.hasBedsheetVariants && (
-            <div className="grid grid-cols-2 gap-2">
-              <div className="bg-white rounded-xl px-3 py-2 border border-[#EAE6DA] flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-600">মোট কোল সহ:</span>
-                <span className="font-bold text-[#0B462B] tabular-nums">
-                  {formatNumber(bedsheetStockSummary.kolSoho)} পিস
+          {/* Variant Dropdown Filter + Selected Variant Stock Count */}
+          {filteredVariantSummary.length > 0 && (
+            <div className="bg-white rounded-xl px-3 py-2 border border-[#EAE6DA] shadow-2xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <span className="text-xs font-semibold text-slate-500 shrink-0">
+                  ভ্যারিয়েন্ট:
                 </span>
+                <select
+                  value={selectedVariant}
+                  onChange={(e) => setSelectedVariant(e.target.value)}
+                  aria-label="ভ্যারিয়েন্ট বাছাই করুন"
+                  className="h-8 flex-1 min-w-0 rounded-lg border border-[#E5E1D5] bg-[#F7F5EE]/70 px-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0B462B]/30"
+                >
+                  <option value="all">সব (All)</option>
+                  {filteredVariantSummary.map((item) => (
+                    <option key={item.label} value={item.label}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="bg-white rounded-xl px-3 py-2 border border-[#EAE6DA] flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-600">মোট কোল ছাড়া:</span>
-                <span className="font-bold text-[#B87A1E] tabular-nums">
-                  {formatNumber(bedsheetStockSummary.kolChara)} পিস
-                </span>
+              <div className="shrink-0 rounded-lg bg-[#EAF4EE] px-2.5 py-1 text-xs font-bold text-[#0B462B] tabular-nums">
+                {formatNumber(activeVariantStock)} পিস
               </div>
             </div>
           )}
@@ -726,7 +828,7 @@ export function BrahmaputraHome() {
                 />
               ))}
             </div>
-          ) : filteredProducts.length === 0 ? (
+          ) : displayedProducts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center text-slate-500 bg-white rounded-2xl border border-dashed border-[#D6D1C2] p-6">
               <PackageOpen className="size-12 text-slate-300 mb-2" />
               <p className="font-semibold text-slate-700">
@@ -738,8 +840,13 @@ export function BrahmaputraHome() {
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              {filteredProducts.map((p: any) => (
-                <ProductGridCard key={p.id} product={p} />
+              {displayedProducts.map((p: any) => (
+                <ProductGridCard
+                  key={p.id}
+                  product={p}
+                  liked={isFavorite(p.id)}
+                  onToggleFavorite={() => toggleFavorite(p.id)}
+                />
               ))}
             </div>
           )}
@@ -950,7 +1057,7 @@ export function BrahmaputraHome() {
 
             <button
               type="button"
-              onClick={() => navigate({ to: "/admin" })}
+              onClick={() => navigate({ to: "/profile" })}
               className="flex flex-col items-center gap-0.5 text-[11px] font-semibold text-slate-400 hover:text-[#0B462B] transition"
             >
               <User className="size-5" />
@@ -999,11 +1106,217 @@ export function BrahmaputraHome() {
         open={adminLoginOpen}
         onOpenChange={setAdminLoginOpen}
       />
+
+      {/* Sidebar Drawer (3-bar Menu) */}
+      <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <SheetContent side="left" className="w-72 p-0 bg-[#F7F5EE] border-r border-[#E7E3D8] flex flex-col">
+          <SheetHeader className="bg-[#0B462B] px-4 py-4 text-white text-left">
+            <SheetTitle className="text-white">
+              <BrandLogo size="sm" />
+            </SheetTitle>
+            <div className="mt-2 pt-2 border-t border-white/15 flex items-center justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white truncate">
+                  {profile.displayName || userName || (isAdmin ? "Admin" : "ব্যবহারকারী")}
+                </p>
+                <p className="text-[11px] text-emerald-200">
+                  {isAdmin ? "অ্যাডমিন" : `এমপ্লয়ী${session?.employeeCode ? ` (${session.employeeCode})` : ""}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  navigate({ to: "/profile" });
+                }}
+                className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25 transition"
+              >
+                প্রোফাইল
+              </button>
+            </div>
+          </SheetHeader>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-1 text-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("home");
+                setSidebarOpen(false);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-semibold text-slate-700 hover:bg-white transition"
+            >
+              <Home className="size-4 text-[#0B462B]" />
+              <span>হোম</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFavoritesOnly(false);
+                setSidebarOpen(false);
+                openProductsTab();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-semibold text-slate-700 hover:bg-white transition"
+            >
+              <Package className="size-4 text-[#0B462B]" />
+              <span>সব পণ্য ({formatNumber(products.length)})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFavoritesOnly(true);
+                setSidebarOpen(false);
+                openProductsTab();
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 font-semibold text-slate-700 hover:bg-white transition"
+            >
+              <span className="flex items-center gap-2.5">
+                <Heart className="size-4 fill-rose-500 text-rose-500" />
+                <span>প্রিয় পণ্য</span>
+              </span>
+              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-600 tabular-nums">
+                {formatNumber(favoriteCount)}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                setOrderDialogOpen(true);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-semibold text-slate-700 hover:bg-white transition"
+            >
+              <ShoppingBag className="size-4 text-[#0B462B]" />
+              <span>নতুন অর্ডার নিন</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                setActiveTab("my-orders");
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 font-semibold text-slate-700 hover:bg-white transition"
+            >
+              <FileText className="size-4 text-[#0B462B]" />
+              <span>আমার অর্ডার</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                setLowStockOpen(true);
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 font-semibold text-slate-700 hover:bg-white transition"
+            >
+              <span className="flex items-center gap-2.5">
+                <AlertTriangle className="size-4 text-rose-600" />
+                <span>কম স্টক সতর্কতা</span>
+              </span>
+              {lowStockCount > 0 && (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-600 tabular-nums">
+                  {formatNumber(lowStockCount)}
+                </span>
+              )}
+            </button>
+
+            {isAdmin && (
+              <div className="pt-2 mt-2 border-t border-[#E7E3D8] space-y-1">
+                <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  অ্যাডমিন প্যানেল
+                </p>
+                <Link
+                  to="/admin"
+                  onClick={() => setSidebarOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-700 hover:bg-white transition"
+                >
+                  <TrendingUp className="size-4 text-[#0B462B]" />
+                  <span>ড্যাশবোর্ড</span>
+                </Link>
+                <Link
+                  to="/admin/products"
+                  onClick={() => setSidebarOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-700 hover:bg-white transition"
+                >
+                  <Package className="size-4 text-[#0B462B]" />
+                  <span>পণ্য ম্যানেজমেন্ট</span>
+                </Link>
+                <Link
+                  to="/admin/categories"
+                  onClick={() => setSidebarOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-700 hover:bg-white transition"
+                >
+                  <Layers className="size-4 text-[#0B462B]" />
+                  <span>ক্যাটাগরি</span>
+                </Link>
+                <Link
+                  to="/admin/orders"
+                  onClick={() => setSidebarOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-700 hover:bg-white transition"
+                >
+                  <ShoppingCart className="size-4 text-[#0B462B]" />
+                  <span>অর্ডারসমূহ</span>
+                </Link>
+                <Link
+                  to="/admin/employees"
+                  onClick={() => setSidebarOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-700 hover:bg-white transition"
+                >
+                  <Users className="size-4 text-[#0B462B]" />
+                  <span>এমপ্লয়ী</span>
+                </Link>
+                <Link
+                  to="/admin/inventory"
+                  onClick={() => setSidebarOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-700 hover:bg-white transition"
+                >
+                  <Warehouse className="size-4 text-[#0B462B]" />
+                  <span>ইনভেন্টরি</span>
+                </Link>
+                <Link
+                  to="/admin/settings"
+                  onClick={() => setSidebarOpen(false)}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 font-semibold text-slate-700 hover:bg-white transition"
+                >
+                  <Settings className="size-4 text-[#0B462B]" />
+                  <span>সেটিংস</span>
+                </Link>
+              </div>
+            )}
+          </div>
+
+          <div className="p-3 border-t border-[#E7E3D8]">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setSidebarOpen(false);
+                logout();
+              }}
+              className="w-full rounded-xl border-rose-200 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 gap-2"
+            >
+              <LogOut className="size-4" />
+              <span>লগআউট</span>
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
 
-function ProductGridCard({ product: p }: { product: any }) {
+function ProductGridCard({
+  product: p,
+  liked,
+  onToggleFavorite,
+}: {
+  product: any;
+  liked?: boolean;
+  onToggleFavorite?: () => void;
+}) {
   const variants = variantsOf(p);
   const imgSrc = p.thumbSrc ?? p.imageSrc;
 
@@ -1026,6 +1339,22 @@ function ProductGridCard({ product: p }: { product: any }) {
           <div className="size-full flex items-center justify-center text-4xl">
             🛍️
           </div>
+        )}
+        {onToggleFavorite && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleFavorite();
+            }}
+            aria-label={liked ? "প্রিয় থেকে সরান" : "প্রিয় তালিকায় রাখুন"}
+            className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-white/90 shadow-sm hover:scale-110 transition"
+          >
+            <Heart
+              className={`size-4 ${liked ? "fill-rose-500 text-rose-500" : "text-slate-500"}`}
+            />
+          </button>
         )}
       </div>
 

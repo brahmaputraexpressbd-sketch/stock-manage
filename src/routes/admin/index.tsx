@@ -1,18 +1,20 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Package,
-  ShoppingCart,
   AlertTriangle,
-  TrendingUp,
   Plus,
+  ShoppingCart,
   Users,
   ArrowRight,
+  UserCheck,
+  UserX,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { BusinessOverviewCard } from "@/components/BusinessOverviewCard";
 import { supabase } from "@/integrations/supabase/client";
 import { productsQueryKey, fetchProducts, formatNumber, formatTaka } from "@/lib/products";
 import { totalStock, needsRestock } from "@/lib/catalog";
@@ -23,19 +25,20 @@ export const Route = createFileRoute("/admin/")({
 });
 
 function AdminDashboard() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
   const { data: products = [], isLoading: loadingProducts } = useQuery({
     queryKey: productsQueryKey,
     queryFn: fetchProducts,
   });
 
   const { data: orders = [], isLoading: loadingOrders } = useQuery({
-    queryKey: ordersQueryKey,
+    queryKey: [...ordersQueryKey, "admin-overview"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("orders")
-        .select("*, employees:employee_id(name, employee_id)")
-        .order("created_at", { ascending: false })
-        .limit(10);
+        .select("*, employees:employee_id(name, employee_id), items:order_items(quantity)")
+        .order("created_at", { ascending: false });
       if (error) throw error;
       return data ?? [];
     },
@@ -44,22 +47,33 @@ function AdminDashboard() {
   const { data: employees = [] } = useQuery({
     queryKey: employeesQueryKey,
     queryFn: async () => {
-      const { data, error } = await (supabase as any).from("employees").select("*");
+      const { data, error } = await (supabase as any)
+        .from("employees")
+        .select("*")
+        .order("created_at", { ascending: false });
       if (error) throw error;
       return data ?? [];
     },
+    refetchInterval: 15000,
   });
 
-  const today = new Date().toISOString().slice(0, 10);
-  const todayOrders = orders.filter(
-    (o: any) => o.created_at?.slice(0, 10) === today,
-  );
+  const employeeStatusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: "approved" | "rejected" }) => {
+      const { error } = await (supabase as any)
+        .from("employees")
+        .update({ status })
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: (_, { status }) => {
+      toast.success(status === "approved" ? "এমপ্লয়ী অ্যাপ্রুভ হয়েছে!" : "রিকোয়েস্ট রিজেক্ট হয়েছে");
+      qc.invalidateQueries({ queryKey: employeesQueryKey });
+    },
+    onError: () => toast.error("আপডেট করা যায়নি"),
+  });
+
   const lowStockProducts = products.filter(needsRestock);
   const pendingEmployees = employees.filter((e: any) => e.status === "pending");
-  const totalValue = products.reduce(
-    (sum: number, p: any) => sum + totalStock(p) * Number(p.price || 0),
-    0,
-  );
 
   return (
     <div className="space-y-6 p-4 md:p-6">
@@ -77,53 +91,79 @@ function AdminDashboard() {
         </div>
       </div>
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard
-          label="মোট পণ্য"
-          value={formatNumber(products.length)}
-          icon={Package}
-          loading={loadingProducts}
-          color="text-primary"
-        />
-        <StatCard
-          label="আজকের অর্ডার"
-          value={formatNumber(todayOrders.length)}
-          icon={ShoppingCart}
-          loading={loadingOrders}
-          color="text-blue-600"
-        />
-        <StatCard
-          label="কম স্টক"
-          value={formatNumber(lowStockProducts.length)}
-          icon={AlertTriangle}
-          loading={loadingProducts}
-          color={lowStockProducts.length > 0 ? "text-destructive" : "text-muted-foreground"}
-        />
-        <StatCard
-          label="মোট স্টক মূল্য"
-          value={formatTaka(totalValue)}
-          icon={TrendingUp}
-          loading={loadingProducts}
-          color="text-emerald-600"
-        />
-      </div>
+      {/* Business Overview with Date Range */}
+      <BusinessOverviewCard
+        products={products}
+        orders={orders}
+        onOpenProducts={() => navigate({ to: "/admin/products" })}
+        onOpenOrders={() => navigate({ to: "/admin/orders" })}
+        onOpenLowStock={() => navigate({ to: "/admin/inventory" })}
+        defaultPreset="today"
+      />
 
-      {/* Pending employees alert */}
+      {/* Pending employees alert with inline approve/reject */}
       {pendingEmployees.length > 0 && (
-        <Card className="border-warning/50 bg-warning/10 p-4">
-          <div className="flex items-center justify-between">
+        <Card className="border-amber-300/70 bg-amber-50/70 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Users className="size-5 text-warning-foreground" />
-              <span className="text-sm font-medium text-warning-foreground">
-                {pendingEmployees.length}টি এমপ্লয়ী রিকোয়েস্ট পেন্ডিং আছে
+              <Users className="size-5 text-amber-700" />
+              <span className="text-sm font-bold text-amber-950">
+                {formatNumber(pendingEmployees.length)}টি এমপ্লয়ী জয়েন রিকোয়েস্ট পেন্ডিং আছে
               </span>
             </div>
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="bg-white h-8 text-xs">
               <Link to="/admin/employees">
-                দেখুন <ArrowRight className="size-3.5" />
+                সব দেখুন <ArrowRight className="size-3.5" />
               </Link>
             </Button>
+          </div>
+
+          <div className="space-y-2">
+            {pendingEmployees.map((emp: any) => (
+              <div
+                key={emp.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 truncate">{emp.name}</p>
+                  <p className="text-xs text-slate-500">
+                    কোড: <span className="font-semibold text-slate-700">{emp.employee_id}</span>
+                    {emp.phone ? ` · ${emp.phone}` : ""}
+                    {emp.created_at
+                      ? ` · ${new Date(emp.created_at).toLocaleString("bn-BD")}`
+                      : ""}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={employeeStatusMutation.isPending}
+                    onClick={() =>
+                      employeeStatusMutation.mutate({ id: emp.id, status: "approved" })
+                    }
+                    className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1"
+                  >
+                    <UserCheck className="size-3.5" />
+                    অ্যাপ্রুভ
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={employeeStatusMutation.isPending}
+                    onClick={() =>
+                      employeeStatusMutation.mutate({ id: emp.id, status: "rejected" })
+                    }
+                    className="h-8 border-rose-200 text-rose-600 hover:bg-rose-50 text-xs gap-1"
+                  >
+                    <UserX className="size-3.5" />
+                    রিজেক্ট
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
         </Card>
       )}
@@ -211,33 +251,5 @@ function AdminDashboard() {
         </Card>
       </div>
     </div>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  icon: Icon,
-  loading,
-  color,
-}: {
-  label: string;
-  value: string;
-  icon: any;
-  loading: boolean;
-  color: string;
-}) {
-  return (
-    <Card className="p-4">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Icon className={`size-4 ${color}`} />
-        {label}
-      </div>
-      {loading ? (
-        <Skeleton className="mt-2 h-7 w-20 rounded" />
-      ) : (
-        <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>{value}</p>
-      )}
-    </Card>
   );
 }

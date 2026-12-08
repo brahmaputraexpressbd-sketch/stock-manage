@@ -60,7 +60,7 @@ function AdminOrdersPage() {
         .range(from, to);
 
       if (q) {
-        query = query.or(`customer_name.ilike.%${q}%,order_number.ilike.%${q}%`);
+        query = query.or(`customer_name.ilike.%${q}%,phone.ilike.%${q}%`);
       }
 
       const { data, error, count } = await query;
@@ -76,64 +76,74 @@ function AdminOrdersPage() {
   const totalCount = orderResult?.totalCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
-  const returnOrderMutation = useMutation({
-    mutationFn: async (order: any) => {
-      // 1. Mark order as cancelled/returned
-      const { error: orderErr } = await (supabase as any)
-        .from("orders")
-        .update({ status: "cancelled" })
-        .eq("id", order.id);
-      if (orderErr) throw orderErr;
+  const restoreStockAndCancelOrder = async (order: any, markAsReturned: boolean) => {
+    // 1. Mark order as cancelled (and tag [RETURNED] in notes when returned)
+    const nextNotes = markAsReturned
+      ? order.notes?.includes("[RETURNED]")
+        ? order.notes
+        : order.notes
+          ? `[RETURNED] ${order.notes}`
+          : "[RETURNED]"
+      : order.notes;
 
-      // 2. Restore stock back to product_variants or products, and keep products.stock synced
-      if (order.items && order.items.length > 0) {
-        for (const item of order.items) {
-          if (item.variant_id) {
-            const { data: vData } = await (supabase as any)
+    const { error: orderErr } = await (supabase as any)
+      .from("orders")
+      .update({ status: "cancelled", notes: nextNotes })
+      .eq("id", order.id);
+    if (orderErr) throw orderErr;
+
+    // 2. Restore stock back to product_variants or products, and keep products.stock synced
+    if (order.items && order.items.length > 0) {
+      for (const item of order.items) {
+        if (item.variant_id) {
+          const { data: vData } = await (supabase as any)
+            .from("product_variants")
+            .select("stock")
+            .eq("id", item.variant_id)
+            .single();
+          if (vData) {
+            const { error: varErr } = await (supabase as any)
+              .from("product_variants")
+              .update({ stock: Number(vData.stock || 0) + Number(item.quantity || 0) })
+              .eq("id", item.variant_id);
+            if (varErr) throw varErr;
+          }
+          if (item.product_id) {
+            const { data: allVars } = await (supabase as any)
               .from("product_variants")
               .select("stock")
-              .eq("id", item.variant_id)
-              .single();
-            if (vData) {
-              const { error: varErr } = await (supabase as any)
-                .from("product_variants")
-                .update({ stock: Number(vData.stock || 0) + Number(item.quantity || 0) })
-                .eq("id", item.variant_id);
-              if (varErr) throw varErr;
-            }
-            if (item.product_id) {
-              const { data: allVars } = await (supabase as any)
-                .from("product_variants")
-                .select("stock")
-                .eq("product_id", item.product_id);
-              if (allVars && allVars.length > 0) {
-                const totalVarStock = allVars.reduce(
-                  (sum: number, v: any) => sum + Number(v.stock || 0),
-                  0,
-                );
-                await (supabase as any)
-                  .from("products")
-                  .update({ stock: totalVarStock })
-                  .eq("id", item.product_id);
-              }
-            }
-          } else if (item.product_id) {
-            const { data: pData } = await (supabase as any)
-              .from("products")
-              .select("stock")
-              .eq("id", item.product_id)
-              .single();
-            if (pData) {
-              const { error: prodErr } = await (supabase as any)
+              .eq("product_id", item.product_id);
+            if (allVars && allVars.length > 0) {
+              const totalVarStock = allVars.reduce(
+                (sum: number, v: any) => sum + Number(v.stock || 0),
+                0,
+              );
+              await (supabase as any)
                 .from("products")
-                .update({ stock: Number(pData.stock || 0) + Number(item.quantity || 0) })
+                .update({ stock: totalVarStock })
                 .eq("id", item.product_id);
-              if (prodErr) throw prodErr;
             }
+          }
+        } else if (item.product_id) {
+          const { data: pData } = await (supabase as any)
+            .from("products")
+            .select("stock")
+            .eq("id", item.product_id)
+            .single();
+          if (pData) {
+            const { error: prodErr } = await (supabase as any)
+              .from("products")
+              .update({ stock: Number(pData.stock || 0) + Number(item.quantity || 0) })
+              .eq("id", item.product_id);
+            if (prodErr) throw prodErr;
           }
         }
       }
-    },
+    }
+  };
+
+  const returnOrderMutation = useMutation({
+    mutationFn: (order: any) => restoreStockAndCancelOrder(order, true),
     onSuccess: () => {
       toast.success("অর্ডার রিটার্ন করা হয়েছে এবং স্টক পুনরায় যোগ হয়েছে");
       qc.invalidateQueries({ queryKey: ordersQueryKey });
@@ -145,6 +155,13 @@ function AdminOrdersPage() {
 
   const deleteOrderMutation = useMutation({
     mutationFn: async (order: any) => {
+      if (order.status === "completed") {
+        // Move completed order to cancelled ("বাতিল অর্ডার") and restore stock
+        await restoreStockAndCancelOrder(order, false);
+        return "cancelled" as const;
+      }
+
+      // Already cancelled: permanently delete from database
       const { error: itemsErr } = await (supabase as any)
         .from("order_items")
         .delete()
@@ -156,10 +173,16 @@ function AdminOrdersPage() {
         .delete()
         .eq("id", order.id);
       if (orderErr) throw orderErr;
+      return "deleted" as const;
     },
-    onSuccess: () => {
-      toast.success("অর্ডারটি স্থায়ীভাবে মুছে ফেলা হয়েছে");
+    onSuccess: (action) => {
+      if (action === "cancelled") {
+        toast.success("অর্ডারটি বাতিল অর্ডারে পাঠানো হয়েছে এবং স্টক ফেরত এসেছে");
+      } else {
+        toast.success("অর্ডারটি স্থায়ীভাবে মুছে ফেলা হয়েছে");
+      }
       qc.invalidateQueries({ queryKey: ordersQueryKey });
+      qc.invalidateQueries({ queryKey: productsQueryKey });
       setDeletingOrder(null);
     },
     onError: () => toast.error("অর্ডারটি মোছা যায়নি"),
@@ -182,7 +205,7 @@ function AdminOrdersPage() {
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="কাস্টমার / অর্ডার নং খুঁজুন..."
+            placeholder="নাম বা মোবাইল নম্বর দিয়ে খুঁজুন..."
             className="pl-9 h-10"
           />
         </div>
@@ -204,11 +227,25 @@ function AdminOrdersPage() {
             <Card key={order.id} className="p-4 space-y-3 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded">
-                    {order.order_number || "অর্ডার"}
-                  </span>
-                  <Badge variant={order.status === "completed" ? "default" : "destructive"}>
-                    {order.status === "completed" ? "সম্পন্ন" : "বাতিলকৃত"}
+                  <Badge
+                    variant={
+                      order.status === "completed"
+                        ? "default"
+                        : order.notes?.includes("[RETURNED]")
+                          ? "secondary"
+                          : "destructive"
+                    }
+                    className={
+                      order.status === "cancelled" && order.notes?.includes("[RETURNED]")
+                        ? "bg-amber-100 text-amber-800 hover:bg-amber-100"
+                        : undefined
+                    }
+                  >
+                    {order.status === "completed"
+                      ? "সম্পন্ন"
+                      : order.notes?.includes("[RETURNED]")
+                        ? "রিটার্নকৃত"
+                        : "বাতিলকৃত"}
                   </Badge>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -337,7 +374,7 @@ function AdminOrdersPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>অর্ডার রিটার্ন করবেন?</AlertDialogTitle>
             <AlertDialogDescription>
-              &ldquo;{returningOrder?.order_number || returningOrder?.customer_name}&rdquo;
+              &ldquo;{returningOrder?.customer_name}{returningOrder?.phone ? ` (${returningOrder.phone})` : ""}&rdquo;
               রিটার্ন করলে অর্ডারটি বাতিল হিসেবে কেটে যাবে এবং পণ্যের স্টক পুনরায় বেড়ে যাবে।
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -362,10 +399,23 @@ function AdminOrdersPage() {
       <AlertDialog open={!!deletingOrder} onOpenChange={(o) => !o && setDeletingOrder(null)}>
         <AlertDialogContent className="rounded-2xl max-w-sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>অর্ডার স্থায়ীভাবে মুছবেন?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {deletingOrder?.status === "completed"
+                ? "অর্ডার বাতিল ও ডিলিট করবেন?"
+                : "অর্ডার স্থায়ীভাবে মুছবেন?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              &ldquo;{deletingOrder?.order_number || deletingOrder?.customer_name}&rdquo;
-              সম্পূর্ণভাবে মুছে যাবে। (স্টক ফেরত নিতে চাইলে ডিলিট করার আগে রিটার্ন করুন।)
+              {deletingOrder?.status === "completed" ? (
+                <>
+                  &ldquo;{deletingOrder?.customer_name}{deletingOrder?.phone ? ` (${deletingOrder.phone})` : ""}&rdquo;
+                  ডিলিট করলে এটি বাতিল অর্ডারে চলে যাবে, মোট অর্ডার থেকে বাদ যাবে এবং পণ্যের স্টক পুনরায় যোগ হবে।
+                </>
+              ) : (
+                <>
+                  &ldquo;{deletingOrder?.customer_name}{deletingOrder?.phone ? ` (${deletingOrder.phone})` : ""}&rdquo;
+                  ডাটাবেস থেকে স্থায়ীভাবে মুছে যাবে।
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

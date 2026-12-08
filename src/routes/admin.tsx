@@ -7,6 +7,7 @@ import {
   Users,
   ShoppingCart,
   Warehouse,
+  Settings,
   LogOut,
   ChevronLeft,
   Lock,
@@ -32,6 +33,7 @@ const navItems = [
   { to: "/admin/employees", label: "এমপ্লয়ী", icon: Users },
   { to: "/admin/orders", label: "অর্ডার", icon: ShoppingCart },
   { to: "/admin/inventory", label: "ইনভেন্টরি", icon: Warehouse },
+  { to: "/admin/settings", label: "সেটিংস", icon: Settings },
 ] as const;
 
 function AdminLayout() {

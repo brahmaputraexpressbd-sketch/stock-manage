@@ -16,6 +16,7 @@ import {
   resolveProductImages,
 } from "@/lib/products";
 import { useAuthSession } from "@/lib/auth-session";
+import { useFavorites } from "@/lib/favorites";
 
 export const Route = createFileRoute("/products/$id")({
   head: () => ({
@@ -32,7 +33,8 @@ function ProductDetailView() {
   const { isAdmin } = useAuthSession();
 
   const [selectedVariantIndex, setSelectedVariantIndex] = useState(0);
-  const [liked, setLiked] = useState(false);
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const liked = isFavorite(id);
   const [downloadingImage, setDownloadingImage] = useState(false);
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -155,7 +157,10 @@ function ProductDetailView() {
           )}
           <button
             type="button"
-            onClick={() => setLiked((v) => !v)}
+            onClick={() => {
+              const added = toggleFavorite(id);
+              toast.success(added ? "প্রিয় তালিকায় যোগ হয়েছে" : "প্রিয় তালিকা থেকে সরানো হয়েছে");
+            }}
             aria-label="পছন্দ করুন"
             className="flex size-9 items-center justify-center rounded-full bg-white/95 text-slate-700 shadow-md hover:scale-105 transition"
           >

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, Package, Search } from "lucide-react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { formatNumber, formatTaka, resolveProductImages } from "@/lib/products";
 import { totalStock } from "@/lib/catalog";
+import { categoriesQueryKey, type Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
@@ -20,12 +21,26 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
   const [open, setOpen] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(searchText.trim()), 250);
     return () => clearTimeout(t);
   }, [searchText]);
+
+  const { data: categories = [] } = useQuery({
+    queryKey: categoriesQueryKey,
+    enabled: open,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("categories")
+        .select("*")
+        .order("sort_order", { ascending: true });
+      if (error) return [];
+      return (data ?? []) as Category[];
+    },
+  });
 
   const {
     data,
@@ -34,7 +49,7 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
     isFetchingNextPage,
     isLoading,
   } = useInfiniteQuery({
-    queryKey: ["order-product-picker", debouncedQuery],
+    queryKey: ["order-product-picker", debouncedQuery, selectedCategoryId],
     initialPageParam: 0,
     enabled: open,
     queryFn: async ({ pageParam }) => {
@@ -46,6 +61,10 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
         .select("*, variants:product_variants(*)")
         .order("name", { ascending: true })
         .range(from, to);
+
+      if (selectedCategoryId !== "all") {
+        query = query.eq("category_id", selectedCategoryId);
+      }
 
       if (debouncedQuery) {
         query = query.ilike("name", `%${debouncedQuery}%`);
@@ -98,8 +117,8 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
         align="start"
         className="w-72 p-0 rounded-xl border border-[#E7E3D8] bg-white shadow-xl"
       >
-        {/* Search Input */}
-        <div className="border-b border-slate-100 p-2">
+        {/* Search Input + Category Filter Pills */}
+        <div className="border-b border-slate-100 p-2 space-y-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
             <Input
@@ -109,6 +128,36 @@ export function ProductSearchPicker({ value, selectedProduct, onSelect }: Props)
               placeholder="পণ্যের নাম লিখে খুঁজুন..."
               className="h-8 rounded-lg pl-8 pr-2 text-xs bg-[#F7F5EE]/60 border-[#E7E3D8]"
             />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId("all")}
+              className={cn(
+                "rounded-full px-3 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors",
+                selectedCategoryId === "all"
+                  ? "bg-[#0B462B] text-white shadow-xs"
+                  : "bg-white text-slate-600 border border-[#E5E1D5] hover:border-slate-300",
+              )}
+            >
+              সব
+            </button>
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedCategoryId(c.id)}
+                className={cn(
+                  "rounded-full px-3 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors",
+                  selectedCategoryId === c.id
+                    ? "bg-[#0B462B] text-white shadow-xs"
+                    : "bg-white text-slate-600 border border-[#E5E1D5] hover:border-slate-300",
+                )}
+              >
+                {c.name}
+              </button>
+            ))}
           </div>
         </div>
 
