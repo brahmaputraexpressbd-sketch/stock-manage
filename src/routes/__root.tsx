@@ -23,7 +23,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { PwaInstallBanner } from "@/components/PwaInstallBanner";
 import { EmployeeLoginGate } from "@/components/auth/EmployeeLoginGate";
-import { BrandLogo } from "@/components/BrandLogo";
+import { Logo } from "@/components/Logo";
 import { Toaster } from "@/components/ui/sonner";
 import { useAuthSession } from "@/lib/auth-session";
 
@@ -94,13 +94,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "ব্রহ্মপুত্র Express" },
       {
         name: "description",
         content: "ব্রহ্মপুত্র Express — Style for Life, Comfort for Home.",
       },
-      { name: "theme-color", content: "#0B462B" },
+      { name: "theme-color", content: "#022a1e" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
@@ -115,8 +115,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "icon", href: "/icon-32.png", type: "image/png" },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
-      { rel: "apple-touch-icon", href: "/icon-192.png" },
-      { rel: "manifest", href: "/manifest.json" },
+      { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -152,9 +152,12 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {!isReady ? (
-        <div className="flex min-h-screen flex-col items-center justify-center bg-[#0B462B] px-4 text-white">
-          <BrandLogo size="lg" showTagline />
-          <div className="mt-6 h-1 w-28 overflow-hidden rounded-full bg-white/20">
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#022a1e] px-4 text-white">
+          <Logo width={160} height={160} />
+          <p className="mt-4 font-display text-xl font-bold tracking-tight text-white">
+            ব্রহ্মপুত্র <span className="font-sans text-sm font-semibold text-[#FDE047]">- Express</span>
+          </p>
+          <div className="mt-5 h-1 w-28 overflow-hidden rounded-full bg-white/20">
             <div className="h-full w-1/2 animate-pulse rounded-full bg-[#D9A74A]" />
           </div>
         </div>

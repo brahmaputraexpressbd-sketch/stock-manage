@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { Logo } from "@/components/Logo";
 
 type BrandLogoProps = {
   className?: string;
@@ -7,16 +8,12 @@ type BrandLogoProps = {
 };
 
 export function BrandLogo({ className, showTagline = false, size = "md" }: BrandLogoProps) {
-  const iconSize = size === "sm" ? "size-7" : size === "lg" ? "size-12" : "size-8";
+  const logoPx = size === "sm" ? 32 : size === "lg" ? 56 : 44;
   const titleSize = size === "sm" ? "text-base" : size === "lg" ? "text-2xl" : "text-lg";
 
   return (
     <div className={cn("inline-flex items-center gap-2.5", className)}>
-      <img
-        src="/icon-192.png"
-        alt="ব্রহ্মপুত্র Express"
-        className={cn(iconSize, "shrink-0 rounded-full object-cover ring-1 ring-amber-300/40 shadow-xs")}
-      />
+      <Logo width={logoPx} height={logoPx} />
 
       <div className="leading-none">
         <div className={cn("font-display font-bold tracking-tight flex items-baseline gap-1.5", titleSize)}>

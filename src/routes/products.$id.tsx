@@ -117,7 +117,10 @@ function ProductDetailView() {
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#F7F5EE] pb-10 text-slate-800 shadow-2xl relative">
       {/* Dark Green Header Bar matching Phone 3 in Mockup */}
-      <header className="sticky top-0 z-20 flex items-center justify-between bg-[#0B462B] px-4 py-3.5 text-white shadow-md">
+      <header
+        className="sticky top-0 z-20 flex items-center justify-between bg-[#0B462B] px-4 py-3.5 text-white shadow-md"
+        style={{ paddingTop: "max(0.875rem, env(safe-area-inset-top))" }}
+      >
         <Link
           to="/"
           className="flex size-9 items-center justify-center rounded-full hover:bg-white/10 transition"

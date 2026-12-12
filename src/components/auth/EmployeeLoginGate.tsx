@@ -23,7 +23,7 @@ import {
   useAuthSession,
   type PendingEmployeeRequest,
 } from "@/lib/auth-session";
-import { BrandLogo } from "@/components/BrandLogo";
+import { Logo } from "@/components/Logo";
 import { toast } from "sonner";
 
 type TabId = "employee" | "admin";
@@ -148,9 +148,15 @@ export function EmployeeLoginGate() {
     <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#F7F5EE] text-slate-800 p-4 sm:p-6 overflow-y-auto">
       <div className="w-full max-w-sm rounded-3xl border border-[#E7E3D8] bg-white overflow-hidden shadow-2xl">
         {/* Branded Deep Green Header */}
-        <div className="bg-[#0B462B] px-6 py-6 text-center text-white">
-          <div className="flex justify-center">
-            <BrandLogo size="lg" showTagline />
+        <div className="bg-[#022a1e] px-6 py-6 text-center text-white">
+          <div className="flex flex-col items-center justify-center">
+            <Logo width={160} height={160} />
+            <p className="mt-3 font-display text-lg font-bold tracking-tight text-white">
+              ব্রহ্মপুত্র <span className="font-sans text-xs font-semibold text-[#FDE047]">- Express</span>
+            </p>
+            <p className="mt-0.5 text-[10px] font-medium tracking-wide text-emerald-100/85">
+              Style for Life, Comfort for Home.
+            </p>
           </div>
         </div>
 

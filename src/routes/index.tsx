@@ -331,7 +331,10 @@ export function BrahmaputraHome() {
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#F7F5EE] text-slate-800 pb-24 shadow-2xl relative font-sans overflow-x-hidden">
       {/* 1. Top App Bar - Deep Forest Green matching mockup */}
-      <header className="sticky top-0 z-30 bg-[#0B462B] px-4 py-3 text-white shadow-md">
+      <header
+        className="sticky top-0 z-30 bg-[#0B462B] px-4 py-3 text-white shadow-md"
+        style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+      >
         <div className="flex items-center justify-between">
           {activeTab === "products" || activeTab === "my-orders" ? (
             <button
@@ -1002,6 +1005,7 @@ export function BrahmaputraHome() {
       {/* Bottom Navigation Bar (5 Tabs for Admin, 4 Tabs for Employee) */}
       <nav
         aria-label="প্রধান নেভিগেশন"
+        style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
         className={`fixed inset-x-0 bottom-0 z-40 max-w-md mx-auto bg-white border-t border-[#E5E1D5] px-3 py-2 grid items-center shadow-[0_-4px_16px_rgba(0,0,0,0.06)] ${
           isAdmin ? "grid-cols-5" : "grid-cols-4"
         }`}

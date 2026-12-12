@@ -155,7 +155,10 @@ function ProfilePage() {
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#F7F5EE] text-slate-800 pb-12 shadow-2xl font-sans">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#0B462B] px-4 py-3 text-white shadow-md flex items-center justify-between">
+      <header
+        className="sticky top-0 z-30 bg-[#0B462B] px-4 py-3 text-white shadow-md flex items-center justify-between"
+        style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+      >
         <button
           type="button"
           onClick={() => navigate({ to: "/" })}

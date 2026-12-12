@@ -212,7 +212,10 @@ function AdminLayout() {
       {/* Main content */}
       <main className="flex-1 overflow-y-auto pb-20 md:pb-6">
         {/* Mobile header */}
-        <div className="sticky top-0 z-20 flex items-center justify-between border-b bg-[#0d4a2d] px-4 py-3 text-white shadow-sm md:hidden">
+        <div
+          className="sticky top-0 z-20 flex items-center justify-between border-b bg-[#0d4a2d] px-4 py-3 text-white shadow-sm md:hidden"
+          style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+        >
           <div className="flex items-center gap-2">
             <Link to="/" className="text-emerald-200">
               <ChevronLeft className="size-5" />
@@ -240,7 +243,10 @@ function AdminLayout() {
         <Outlet />
 
         {/* Mobile bottom nav */}
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t bg-white py-2 shadow-lg md:hidden">
+        <nav
+          className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t bg-white py-2 shadow-lg md:hidden"
+          style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
+        >
           {navItems.map((item) => (
             <Link
               key={item.to}

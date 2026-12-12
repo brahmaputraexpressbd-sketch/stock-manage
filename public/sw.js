@@ -1,8 +1,17 @@
 // ব্রহ্মপুত্র Express PWA Service Worker
-const CACHE_NAME = "brahmaputra-express-v2";
+const CACHE_NAME = "brahmaputra-express-v4";
 
 // Static assets to cache on install
-const PRECACHE_ASSETS = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
+const PRECACHE_ASSETS = [
+  "/",
+  "/manifest.webmanifest",
+  "/icons/logo.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/icon-maskable-192.png",
+  "/icons/icon-maskable-512.png",
+  "/icons/apple-touch-icon.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)));
