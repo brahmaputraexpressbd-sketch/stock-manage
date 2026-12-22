@@ -48,7 +48,7 @@ export function AdminLoginDialog({ open, onOpenChange }: Props) {
     setLoading(true);
 
     try {
-      const isValid = authenticateAdmin(email, password);
+      const isValid = await authenticateAdmin(email, password);
       if (!isValid) {
         setError("ভুল ইমেইল অথবা পাসওয়ার্ড প্রদান করেছেন!");
         setLoading(false);

@@ -220,18 +220,35 @@ function AdminProductsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (prod: any) => {
+      // order_items.product_id is required, so linked order lines must be
+      // removed before the product and variant rows can be deleted.
+      const { error: itemsError } = await (supabase as any)
+        .from("order_items")
+        .delete()
+        .eq("product_id", prod.id);
+      if (itemsError) throw itemsError;
+
+      const { error: variantsError } = await (supabase as any)
+        .from("product_variants")
+        .delete()
+        .eq("product_id", prod.id);
+      if (variantsError) throw variantsError;
+
       const { error } = await (supabase as any).from("products").delete().eq("id", prod.id);
       if (error) throw error;
       if (prod.image_url) {
         await removeProductImage(prod.image_url).catch(() => {});
       }
     },
-    onSuccess: () => {
+    onSuccess: (_result, deletedProduct) => {
       toast.success("পণ্য মুছে ফেলা হয়েছে");
-      qc.invalidateQueries({ queryKey: productsQueryKey });
       setDeletingProduct(null);
+      qc.setQueryData(productsQueryKey, (current: any[] | undefined) =>
+        current?.filter((product) => product.id !== deletedProduct.id),
+      );
+      void qc.invalidateQueries({ queryKey: productsQueryKey, refetchType: "active" });
     },
-    onError: () => toast.error("মুছে ফেলা সম্ভব হয়নি"),
+    onError: (err: any) => toast.error(err.message || "পণ্য মুছে ফেলা সম্ভব হয়নি"),
   });
 
   return (
@@ -475,18 +492,24 @@ function AdminProductsPage() {
       </Dialog>
 
       {/* Delete confirmation */}
-      <AlertDialog open={!!deletingProduct} onOpenChange={() => setDeletingProduct(null)}>
+      <AlertDialog
+        open={!!deletingProduct}
+        onOpenChange={(open) => {
+          if (!open && !deleteMutation.isPending) setDeletingProduct(null);
+        }}
+      >
         <AlertDialogContent className="rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>পণ্যটি মুছে ফেলতে চান?</AlertDialogTitle>
             <AlertDialogDescription>
-              "{deletingProduct?.name}" স্থায়ীভাবে মুছে যাবে।
+              "{deletingProduct?.name}" এবং এই পণ্যের অর্ডার লাইনের তথ্য স্থায়ীভাবে মুছে যাবে।
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>না</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>না</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteMutation.isPending}
               onClick={() => deleteMutation.mutate(deletingProduct)}
             >
               হ্যাঁ, মুছুন

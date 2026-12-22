@@ -54,12 +54,14 @@ function AdminLayout() {
     setLoginError("");
     setLoading(true);
     try {
-      if (!authenticateAdmin(email, password)) {
+      if (!(await authenticateAdmin(email, password))) {
         setLoginError("ভুল ইমেইল অথবা পাসওয়ার্ড!");
         return;
       }
       loginAsAdmin("Admin");
       toast.success("অ্যাডমিন হিসেবে সফলভাবে প্রবেশ করেছেন!");
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : "লগইন করা যায়নি");
     } finally {
       setLoading(false);
     }

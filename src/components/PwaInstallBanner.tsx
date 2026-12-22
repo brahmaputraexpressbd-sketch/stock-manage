@@ -13,11 +13,11 @@ export function PwaInstallBanner() {
     <div className="mx-auto max-w-md px-3 py-1.5">
       <div className="flex items-center gap-2.5 rounded-xl border border-[#E7E3D8] bg-white px-2.5 py-1.5 shadow-xs">
         <img
-          src="/icon-72.png"
+          src="/main_logo.png"
           alt="ব্রহ্মপুত্র Express"
           width={32}
           height={32}
-          className="size-8 shrink-0 rounded-full object-cover"
+          className="size-8 shrink-0 rounded-lg object-contain"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-bold text-slate-800">

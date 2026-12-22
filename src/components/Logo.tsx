@@ -8,8 +8,7 @@ export type LogoProps = {
 };
 
 /**
- * Reusable circular brand logo for ব্রহ্মপুত্র Express.
- * Enforces a square 1:1 container and object-fit: contain so edges are never cropped.
+ * Reusable brand logo for ব্রহ্মপুত্র Express.
  */
 export function Logo({ width = 40, height, className = "", style }: LogoProps) {
   const size = height ?? width;
@@ -21,7 +20,7 @@ export function Logo({ width = 40, height, className = "", style }: LogoProps) {
         width: `${width}px`,
         height: `${size}px`,
         aspectRatio: "1 / 1",
-        borderRadius: "50%",
+        borderRadius: "12%",
         overflow: "hidden",
         flexShrink: 0,
         display: "inline-flex",
@@ -31,7 +30,7 @@ export function Logo({ width = 40, height, className = "", style }: LogoProps) {
       }}
     >
       <img
-        src="/icons/logo.png"
+        src="/main_logo.png"
         alt="ব্রহ্মপুত্র Express"
         width={width}
         height={size}
@@ -39,7 +38,7 @@ export function Logo({ width = 40, height, className = "", style }: LogoProps) {
           width: "100%",
           height: "100%",
           objectFit: "contain",
-          borderRadius: "50%",
+          borderRadius: "12%",
           display: "block",
         }}
       />

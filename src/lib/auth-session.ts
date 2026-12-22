@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Employee } from "@/lib/types";
+import { requestAdminEmailCode, verifyAdminEmailCode } from "@/lib/admin-auth.functions";
 
 export type UserSession = {
   name: string;
@@ -48,8 +49,6 @@ export function savePendingEmployee(req: PendingEmployeeRequest | null) {
   }
 }
 
-const ADMIN_EMAIL = "admin@gmail.com";
-const ADMIN_PASS = "admin";
 
 // ── Storage helpers ─────────────────────────────────────────
 
@@ -100,8 +99,15 @@ export function saveSession(session: UserSession | null) {
 
 // ── Admin auth ──────────────────────────────────────────────
 
-export function authenticateAdmin(email: string, pass: string): boolean {
-  return email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase() && pass === ADMIN_PASS;
+export async function authenticateAdmin(email: string, pass: string): Promise<boolean> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const { challenge } = await requestAdminEmailCode({ data: { email: normalizedEmail, password: pass } });
+  const code = window.prompt("ইমেইলে পাঠানো ৬ সংখ্যার কোড লিখুন");
+  if (!code) return false;
+  const { verified } = await verifyAdminEmailCode({
+    data: { email: normalizedEmail, code: code.trim(), challenge },
+  });
+  return verified;
 }
 
 export function setAdminPrivilege(isAdmin: boolean): UserSession {

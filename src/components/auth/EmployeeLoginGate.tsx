@@ -133,12 +133,14 @@ export function EmployeeLoginGate() {
     setAdminError("");
     setAdminLoading(true);
     try {
-      if (!authenticateAdmin(email, password)) {
+      if (!(await authenticateAdmin(email, password))) {
         setAdminError("ভুল ইমেইল অথবা পাসওয়ার্ড!");
         return;
       }
       loginAsAdmin("Admin");
       toast.success("অ্যাডমিন হিসেবে লগইন হয়েছে!");
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : "লগইন করা যায়নি");
     } finally {
       setAdminLoading(false);
     }

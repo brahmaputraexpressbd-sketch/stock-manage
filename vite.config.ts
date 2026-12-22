@@ -11,6 +11,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { loadEnv } from "vite";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", ".output", "dist", ".nitro", ".tanstack"]);
 const SCAN_EXTS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".html", ".md", ".mdx"]);
@@ -112,10 +113,24 @@ function installWindowsWasiScannerFallback() {
 
 installWindowsWasiScannerFallback();
 
-export default defineConfig({
-  tanstackStart: {
-    // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
-    // nitro/vite builds from this
-    server: { entry: "server" },
-  },
+export default defineConfig(({ mode }) => {
+  // Load server-only local credentials from .env without adding them to the
+  // browser's import.meta.env bundle.
+  const env = loadEnv(mode, process.cwd(), "");
+  for (const key of [
+    "ADMIN_EMAIL",
+    "ADMIN_PASSWORD",
+    "SMTP_USER",
+    "SMTP_APP_PASSWORD",
+    "ADMIN_OTP_SECRET",
+  ]) {
+    if (!process.env[key] && env[key]) process.env[key] = env[key];
+  }
+
+  return {
+    tanstackStart: {
+      // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
+      server: { entry: "server" },
+    },
+  };
 });

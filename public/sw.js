@@ -1,11 +1,12 @@
 // ব্রহ্মপুত্র Express PWA Service Worker
-const CACHE_NAME = "brahmaputra-express-v4";
+const CACHE_NAME = "brahmaputra-express-v5";
 
 // Static assets to cache on install
 const PRECACHE_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/icons/logo.png",
+  "/main_logo.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-maskable-192.png",
