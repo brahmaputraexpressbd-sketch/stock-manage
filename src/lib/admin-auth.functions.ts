@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import nodemailer from "nodemailer";
 import { z } from "zod";
 
@@ -11,13 +11,21 @@ function required(name: string, value: string | undefined): string {
   return value;
 }
 
+function safeEqualText(a: string, b: string): boolean {
+  const digestA = createHash("sha256").update(a).digest();
+  const digestB = createHash("sha256").update(b).digest();
+  return timingSafeEqual(digestA, digestB);
+}
+
 export const requestAdminEmailCode = createServerFn({ method: "POST" })
   .validator(z.object({ email: z.string().email(), password: z.string().min(1) }))
   .handler(async ({ data }) => {
     const expectedEmail = required("ADMIN_EMAIL", ADMIN_EMAIL);
     const expectedPassword = required("ADMIN_PASSWORD", process.env["ADMIN_PASSWORD"]);
     const email = data.email.trim().toLowerCase();
-    if (email !== expectedEmail || data.password !== expectedPassword) {
+    const emailMatches = safeEqualText(email, expectedEmail);
+    const passwordMatches = safeEqualText(data.password, expectedPassword);
+    if (!emailMatches || !passwordMatches) {
       throw new Error("ইমেইল বা পাসওয়ার্ড সঠিক নয়");
     }
 

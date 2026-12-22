@@ -163,9 +163,9 @@ function AdminLayout() {
             <span>ওয়েবসাইটে ফিরে যান</span>
           </Link>
           <h1 className="mt-2 font-display text-lg font-bold flex items-center gap-1.5 text-white">
-            <span>🌿 ব্রহ্মপুত্র</span>
+            <span>🌿 Brahmaputra</span>
             <span className="text-[10px] bg-amber-500 text-white px-1.5 py-0.5 rounded uppercase font-bold">
-              Express
+              Lifestyle
             </span>
           </h1>
           <p className="text-[10px] text-emerald-200">অ্যাডমিন ম্যানেজমেন্ট প্যানেল</p>
@@ -224,7 +224,7 @@ function AdminLayout() {
             </Link>
             <div>
               <h1 className="font-display text-base font-bold text-white flex items-center gap-1">
-                <span>ব্রহ্মপুত্র Express</span>
+                <span>Brahmaputra Lifestyle</span>
               </h1>
               <p className="text-[10px] text-emerald-200">অ্যাডমিন প্যানেল</p>
             </div>

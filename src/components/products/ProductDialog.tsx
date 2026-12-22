@@ -13,7 +13,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { removeProductImage, uploadProductImage, type Product } from "@/lib/products";
+import {
+  removeProductImage,
+  syncProductVariants,
+  uploadProductImage,
+  type Product,
+} from "@/lib/products";
 import { useAuthSession } from "@/lib/auth-session";
 import { recordActivity } from "@/lib/activity-log";
 import { categoriesQueryKey, type Category } from "@/lib/types";
@@ -183,8 +188,10 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       if (file) {
         try {
           imagePath = await uploadProductImage(file);
-        } catch {
-          // Upload failed, continue without blocking
+        } catch (uploadErr) {
+          console.error("Image upload failed:", uploadErr);
+          toast.error("ছবি আপলোড করা যায়নি, অনুগ্রহ করে আবার চেষ্টা করুন");
+          return;
         }
       } else if (removeImage) {
         imagePath = null;
@@ -217,17 +224,9 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
         productId = newProd.id;
       }
 
-      // Sync variants
+      // Sync variants safely without deleting existing variant UUIDs
       if (productId) {
-        await (supabase as any).from("product_variants").delete().eq("product_id", productId);
-        const variantInserts = variants.map((v, i) => ({
-          product_id: productId,
-          size_label: v.size_label.trim() || `সাইজ ${i + 1}`,
-          price: Number(v.price || 0),
-          stock: Number(v.stock || 0),
-          sort_order: i,
-        }));
-        await (supabase as any).from("product_variants").insert(variantInserts);
+        await syncProductVariants(productId, variants);
       }
 
       if (oldPath && oldPath !== imagePath) {
@@ -237,6 +236,7 @@ export function ProductDialog({ open, onOpenChange, product, onSaved }: Props) {
       await recordActivity(`${userName || "Admin"} ${product ? "সম্পাদনা করেছেন" : "যোগ করেছেন"}: ${trimmed}`);
 
       toast.success(product ? "পণ্য আপডেট হয়েছে" : "পণ্য সফলভাবে যোগ হয়েছে");
+      void qc.invalidateQueries({ queryKey: ["products"] });
       onSaved();
       onOpenChange(false);
     } catch (err: any) {

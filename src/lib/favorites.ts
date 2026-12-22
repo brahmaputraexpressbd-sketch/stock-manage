@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 const FAVORITES_KEY = "brahmaputra_favorite_products";
 const FAVORITES_EVENT = "brahmaputra:favorites-changed";
@@ -40,9 +40,11 @@ export function useFavorites() {
     };
   }, []);
 
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+
   const isFavorite = useCallback(
-    (productId: string) => favoriteIds.includes(productId),
-    [favoriteIds],
+    (productId: string) => favoriteSet.has(productId),
+    [favoriteSet],
   );
 
   const toggleFavorite = useCallback((productId: string) => {

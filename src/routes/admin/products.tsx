@@ -1,7 +1,7 @@
-import { useState, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, ImagePlus, X, Loader2, Package } from "lucide-react";
+import { Plus, Pencil, Trash2, ImagePlus, X, Loader2, Package, Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
-import { productsQueryKey, uploadProductImage, removeProductImage, formatTaka, formatNumber } from "@/lib/products";
+import {
+  productsQueryKey,
+  fetchProductsWithDetails,
+  syncProductVariants,
+  uploadProductImage,
+  removeProductImage,
+  formatTaka,
+  formatNumber,
+} from "@/lib/products";
 import { categoriesQueryKey, type Category } from "@/lib/types";
 
 export const Route = createFileRoute("/admin/products")({
@@ -41,11 +49,24 @@ type VariantInput = {
   stock: string;
 };
 
+const PAGE_SIZE = 24;
+
 function AdminProductsPage() {
   const qc = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<any | null>(null);
   const [deletingProduct, setDeletingProduct] = useState<any | null>(null);
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim().toLowerCase());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   // Form states
   const [name, setName] = useState("");
@@ -72,22 +93,26 @@ function AdminProductsPage() {
     },
   });
 
-  // Fetch products with variants
+  // Fetch products with variants, categories, and signed URLs using canonical queryFn
   const { data: products = [], isLoading } = useQuery({
     queryKey: productsQueryKey,
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("products")
-        .select(`
-          *,
-          category:category_id(*),
-          variants:product_variants(*)
-        `)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as any[];
-    },
+    queryFn: fetchProductsWithDetails,
   });
+
+  const filteredProducts = useMemo(() => {
+    if (!debouncedSearch) return products;
+    return products.filter((p: any) =>
+      String(p.name ?? "").toLowerCase().includes(debouncedSearch) ||
+      String(p.category?.name ?? "").toLowerCase().includes(debouncedSearch),
+    );
+  }, [products, debouncedSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedProducts = useMemo(
+    () => filteredProducts.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredProducts, safePage],
+  );
 
   const openNew = () => {
     setEditingProduct(null);
@@ -110,7 +135,7 @@ function AdminProductsPage() {
     setDescription(p.description || "");
     setNote(p.note || "");
     setFile(null);
-    setPreview(p.image_url ? `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/product-images/${p.image_url}` : null);
+    setPreview(p.imageSrc ?? p.thumbSrc ?? null);
 
     if (p.variants && p.variants.length > 0) {
       setVariants(
@@ -157,9 +182,9 @@ function AdminProductsPage() {
         uploadedPath = await uploadProductImage(file);
       }
 
-      // First variant price/stock as fallback
+      // First variant price & total variant stock
       const firstPrice = Number(variants[0].price || 0);
-      const firstStock = Number(variants[0].stock || 0);
+      const totalStock = variants.reduce((sum, v) => sum + Math.max(0, Number(v.stock || 0)), 0);
 
       const productPayload = {
         name: trimmedName,
@@ -168,7 +193,7 @@ function AdminProductsPage() {
         note: note.trim() || null,
         image_url: uploadedPath,
         price: firstPrice,
-        stock: firstStock,
+        stock: totalStock,
       };
 
       let productId = editingProduct?.id;
@@ -189,24 +214,8 @@ function AdminProductsPage() {
         productId = newProd.id;
       }
 
-      // Handle variants
-      if (editingProduct) {
-        // Delete old variants and re-insert
-        await (supabase as any).from("product_variants").delete().eq("product_id", productId);
-      }
-
-      const variantInserts = variants.map((v, i) => ({
-        product_id: productId,
-        size_label: v.size_label.trim() || `সাইজ ${i + 1}`,
-        price: Number(v.price || 0),
-        stock: Number(v.stock || 0),
-        sort_order: i,
-      }));
-
-      const { error: varErr } = await (supabase as any)
-        .from("product_variants")
-        .insert(variantInserts);
-      if (varErr) throw varErr;
+      // Safely sync variants without wiping existing variant UUIDs
+      await syncProductVariants(productId, variants);
     },
     onSuccess: () => {
       toast.success(editingProduct ? "পণ্য আপডেট হয়েছে" : "নতুন পণ্য যোগ হয়েছে");
@@ -253,14 +262,27 @@ function AdminProductsPage() {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold">পণ্য ম্যানেজমেন্ট</h1>
-          <p className="text-sm text-muted-foreground">সব ধরনের পণ্য ও সাইজ ভ্যারিয়েন্ট নিয়ন্ত্রণ করুন</p>
+          <p className="text-sm text-muted-foreground">
+            মোট পণ্য: {formatNumber(filteredProducts.length)} টি
+          </p>
         </div>
-        <Button onClick={openNew} size="sm">
-          <Plus className="size-4" /> নতুন পণ্য যোগ
-        </Button>
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="পণ্য খুঁজুন..."
+              className="h-9 pl-9 text-xs"
+            />
+          </div>
+          <Button onClick={openNew} size="sm" className="shrink-0">
+            <Plus className="size-4" /> নতুন পণ্য যোগ
+          </Button>
+        </div>
       </div>
 
       {isLoading ? (
@@ -269,13 +291,14 @@ function AdminProductsPage() {
             <Skeleton key={i} className="h-44 w-full rounded-2xl" />
           ))}
         </div>
-      ) : products.length === 0 ? (
+      ) : filteredProducts.length === 0 ? (
         <Card className="p-8 text-center text-muted-foreground">
-          এখনো কোনো পণ্য যোগ করা হয়নি।
+          {debouncedSearch ? "কোনো পণ্য পাওয়া যায়নি।" : "এখনো কোনো পণ্য যোগ করা হয়নি।"}
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {products.map((p) => {
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {paginatedProducts.map((p) => {
             const totalPcs = p.variants && p.variants.length > 0
               ? p.variants.reduce((acc: number, v: any) => acc + (v.stock || 0), 0)
               : (p.stock || 0) + (p.stock_no_kol || 0);
@@ -285,10 +308,11 @@ function AdminProductsPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex gap-3">
                     <div className="size-16 rounded-xl bg-muted overflow-hidden shrink-0 flex items-center justify-center">
-                      {p.image_url ? (
+                      {p.thumbSrc ?? p.imageSrc ? (
                         <img
-                          src={`${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/product-images/${p.image_url}`}
+                          src={p.thumbSrc ?? p.imageSrc}
                           alt={p.name}
+                          loading="lazy"
                           className="size-full object-cover"
                           onError={(e) => {
                             (e.target as HTMLElement).style.display = "none";
@@ -344,6 +368,41 @@ function AdminProductsPage() {
               </Card>
             );
           })}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={safePage <= 1}
+                onClick={() => {
+                  setPage((p) => Math.max(1, p - 1));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
+                <ChevronLeft className="size-4 mr-1" />
+                আগের পাতা
+              </Button>
+              <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                পৃষ্ঠা {formatNumber(safePage)} / {formatNumber(totalPages)}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={safePage >= totalPages}
+                onClick={() => {
+                  setPage((p) => Math.min(totalPages, p + 1));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
+                পরের পাতা
+                <ChevronRight className="size-4 ml-1" />
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

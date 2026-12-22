@@ -1,4 +1,4 @@
-// Dynamic Catalog & Variant logic for Brahmaputra Express
+// Dynamic Catalog & Variant logic for Brahmaputra Lifestyle
 export const LOW_STOCK_LIMIT = 5;
 export const PAGE_SIZE = 50;
 

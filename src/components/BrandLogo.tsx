@@ -17,9 +17,9 @@ export function BrandLogo({ className, showTagline = false, size = "md" }: Brand
 
       <div className="leading-none">
         <div className={cn("font-display font-bold tracking-tight flex items-baseline gap-1.5", titleSize)}>
-          <span>ব্রহ্মপুত্র</span>
+          <span>Brahmaputra</span>
           <span className="font-sans text-[0.7em] font-semibold tracking-normal text-[#FDE047]">
-            - Express
+            Lifestyle
           </span>
         </div>
         {showTagline && (

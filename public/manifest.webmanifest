@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "ব্রহ্মপুত্র Express — পণ্য ও স্টক",
-  "short_name": "ব্রহ্মপুত্র Express",
-  "description": "ব্রহ্মপুত্র Express — ইনভেন্টরি ম্যানেজমেন্ট",
+  "name": "Brahmaputra Lifestyle — পণ্য ও স্টক",
+  "short_name": "Brahmaputra Lifestyle",
+  "description": "Brahmaputra Lifestyle — ইনভেন্টরি ম্যানেজমেন্ট",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -83,7 +83,7 @@
   --font-sans: "Hind Siliguri", system-ui, sans-serif;
   --font-display: "Tiro Bangla", "Hind Siliguri", serif;
 
-  /* Brahmaputra Express warm cream + deep forest green + gold accent */
+  /* Brahmaputra Lifestyle warm cream + deep forest green + gold accent */
   --background: oklch(0.968 0.012 88);
   --foreground: oklch(0.22 0.035 160);
   --card: oklch(1 0 0);

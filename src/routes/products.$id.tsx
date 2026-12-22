@@ -21,7 +21,7 @@ import { useFavorites } from "@/lib/favorites";
 export const Route = createFileRoute("/products/$id")({
   head: () => ({
     meta: [
-      { title: "পণ্যের বিবরণ — ব্রহ্মপুত্র Express" },
+      { title: "পণ্যের বিবরণ — Brahmaputra Lifestyle" },
       { name: "description", content: "পণ্যের বিস্তারিত তথ্য, সাইজ ও স্টক বিবরণ।" },
     ],
   }),

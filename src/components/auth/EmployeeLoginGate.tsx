@@ -154,7 +154,7 @@ export function EmployeeLoginGate() {
           <div className="flex flex-col items-center justify-center">
             <Logo width={160} height={160} />
             <p className="mt-3 font-display text-lg font-bold tracking-tight text-white">
-              ব্রহ্মপুত্র <span className="font-sans text-xs font-semibold text-[#FDE047]">- Express</span>
+              Brahmaputra <span className="font-sans text-xs font-semibold text-[#FDE047]">Lifestyle</span>
             </p>
             <p className="mt-0.5 text-[10px] font-medium tracking-wide text-emerald-100/85">
               Style for Life, Comfort for Home.

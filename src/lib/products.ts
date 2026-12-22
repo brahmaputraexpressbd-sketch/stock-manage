@@ -160,16 +160,160 @@ export async function fetchProducts(): Promise<Product[]> {
     .select("*")
     .order("created_at", { ascending: false });
   if (error) throw error;
-  const rows = data ?? [];
+  return resolveProductImages(data ?? []);
+}
 
-  return rows.map((r) => {
-    const fullUrl = getProductImageUrl(r.image_url);
-    return {
-      ...r,
-      imageSrc: fullUrl,
-      thumbSrc: fullUrl,
+export type ProductWithDetails = Product & {
+  category: Record<string, any> | null;
+  variants: any[];
+};
+
+const SUPABASE_PAGE_SIZE = 1000;
+
+/** Fetches all rows from a PostgREST query in 1,000-row batches to avoid silent truncation. */
+export async function fetchAllBatched<T = any>(
+  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>,
+  pageSize = SUPABASE_PAGE_SIZE,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await buildQuery(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const chunk = data ?? [];
+    all.push(...chunk);
+    if (chunk.length < pageSize) break;
+  }
+  return all;
+}
+
+/**
+ * Canonical fetcher for `productsQueryKey` so every route caches the exact same
+ * shape (products + variants + category + signed URLs for the private bucket).
+ */
+export async function fetchProductsWithDetails(): Promise<ProductWithDetails[]> {
+  const [rawProducts, allVariants, allCategories] = await Promise.all([
+    fetchAllBatched<ProductRow>((from, to) =>
+      (supabase as any)
+        .from("products")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    ),
+    fetchAllBatched<any>((from, to) =>
+      (supabase as any)
+        .from("product_variants")
+        .select("*")
+        .order("sort_order", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+    fetchAllBatched<any>((from, to) =>
+      (supabase as any)
+        .from("categories")
+        .select("*")
+        .order("sort_order", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  ]);
+
+  const variantsByProduct = new Map<string, any[]>();
+  for (const v of allVariants) {
+    const list = variantsByProduct.get(v.product_id) ?? [];
+    list.push(v);
+    variantsByProduct.set(v.product_id, list);
+  }
+
+  const categoriesById = new Map<string, any>();
+  for (const c of allCategories) {
+    categoriesById.set(c.id, c);
+  }
+
+  const enriched = rawProducts.map((p) => ({
+    ...p,
+    variants: variantsByProduct.get(p.id) ?? [],
+    category: (p as any).category_id ? (categoriesById.get((p as any).category_id) ?? null) : null,
+  }));
+
+  return resolveProductImages(enriched);
+}
+
+/**
+ * Safely syncs product variants without wiping all existing variant UUIDs.
+ * Updates existing rows by id, inserts new rows, and deletes only removed rows.
+ */
+export async function syncProductVariants(
+  productId: string,
+  variants: Array<{ id?: string; size_label: string; price: string | number; stock: string | number }>,
+): Promise<void> {
+  const { data: existingRows, error: fetchErr } = await (supabase as any)
+    .from("product_variants")
+    .select("id")
+    .eq("product_id", productId);
+  if (fetchErr) throw fetchErr;
+
+  const existingIds = new Set<string>((existingRows ?? []).map((r: any) => String(r.id)));
+  const keptIds = new Set<string>();
+  const toInsert: any[] = [];
+  const toUpdate: Array<{ id: string; payload: any }> = [];
+
+  variants.forEach((v, i) => {
+    const payload = {
+      product_id: productId,
+      size_label: v.size_label.trim() || `সাইজ ${i + 1}`,
+      price: Math.max(0, Number(v.price) || 0),
+      stock: Math.max(0, Number(v.stock) || 0),
+      sort_order: i,
     };
+
+    if (v.id && existingIds.has(v.id)) {
+      keptIds.add(v.id);
+      toUpdate.push({ id: v.id, payload });
+    } else {
+      toInsert.push(payload);
+    }
   });
+
+  const idsToDelete = [...existingIds].filter((id) => !keptIds.has(id));
+
+  for (const { id, payload } of toUpdate) {
+    const { error } = await (supabase as any)
+      .from("product_variants")
+      .update(payload)
+      .eq("id", id);
+    if (error) throw error;
+  }
+
+  if (toInsert.length > 0) {
+    const { error } = await (supabase as any).from("product_variants").insert(toInsert);
+    if (error) throw error;
+  }
+
+  if (idsToDelete.length > 0) {
+    const { error } = await (supabase as any)
+      .from("product_variants")
+      .delete()
+      .in("id", idsToDelete);
+    if (error) throw error;
+  }
+}
+
+/** Recalculates `products.stock` from the sum of its variants to keep stock totals consistent. */
+export async function syncProductTotalStock(productId: string): Promise<void> {
+  const { data: allVars, error: fetchErr } = await (supabase as any)
+    .from("product_variants")
+    .select("stock")
+    .eq("product_id", productId);
+  if (fetchErr) throw fetchErr;
+  if (!allVars || allVars.length === 0) return;
+
+  const totalVarStock = allVars.reduce((sum: number, v: any) => sum + Number(v.stock || 0), 0);
+  const { error: updErr } = await (supabase as any)
+    .from("products")
+    .update({ stock: totalVarStock })
+    .eq("id", productId);
+  if (updErr) throw updErr;
 }
 
 export const productQueryKey = (id: string) => ["products", id] as const;
@@ -178,8 +322,8 @@ export async function fetchProduct(id: string): Promise<Product | null> {
   const { data, error } = await supabase.from("products").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const imageSrc = getProductImageUrl(data.image_url);
-  return { ...data, imageSrc, thumbSrc: imageSrc };
+  const [resolved] = await resolveProductImages([data]);
+  return resolved;
 }
 
 export function safeUUID(): string {

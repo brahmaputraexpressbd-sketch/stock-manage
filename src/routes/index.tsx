@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { fallback, zodValidator } from "@tanstack/zod-adapter";
 import { z } from "zod";
@@ -48,11 +48,10 @@ import { OrderEntryDialog } from "@/components/orders/OrderEntryDialog";
 import { AdminLoginDialog } from "@/components/auth/AdminLoginDialog";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  fetchProducts,
+  fetchProductsWithDetails,
   formatNumber,
   formatTaka,
   productsQueryKey,
-  resolveProductImages,
 } from "@/lib/products";
 import { totalStock, needsRestock, variantsOf } from "@/lib/catalog";
 import { useAuthSession, logout } from "@/lib/auth-session";
@@ -70,11 +69,11 @@ export const Route = createFileRoute("/")({
   validateSearch: zodValidator(searchSchema),
   head: () => ({
     meta: [
-      { title: "ব্রহ্মপুত্র Express — স্মার্ট ইনভেন্টরি ও পণ্য" },
+      { title: "Brahmaputra Lifestyle — স্মার্ট ইনভেন্টরি ও পণ্য" },
       {
         name: "description",
         content:
-          "ব্রহ্মপুত্র Express — Style for Life, Comfort for Home. স্মার্ট ইনভেন্টরি ম্যানেজমেন্ট।",
+          "Brahmaputra Lifestyle — Style for Life, Comfort for Home. স্মার্ট ইনভেন্টরি ম্যানেজমেন্ট।",
       },
     ],
   }),
@@ -82,6 +81,7 @@ export const Route = createFileRoute("/")({
 });
 
 const MY_ORDERS_PAGE_SIZE = 15;
+const PRODUCT_GRID_BATCH = 24;
 
 export function BrahmaputraHome() {
   const qc = useQueryClient();
@@ -92,6 +92,9 @@ export function BrahmaputraHome() {
   const [activeTab, setActiveTab] = useState<"home" | "products" | "my-orders">("home");
   const [myOrdersPage, setMyOrdersPage] = useState(1);
   const [myOrdersSearch, setMyOrdersSearch] = useState("");
+  const [debouncedMyOrdersSearch, setDebouncedMyOrdersSearch] = useState("");
+  const [searchInput, setSearchInput] = useState(search.q);
+  const [visibleProductsCount, setVisibleProductsCount] = useState(PRODUCT_GRID_BATCH);
   const [productDialogOpen, setProductDialogOpen] = useState(false);
   const [orderDialogOpen, setOrderDialogOpen] = useState(false);
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
@@ -101,44 +104,43 @@ export function BrahmaputraHome() {
   const { favoriteIds, favoriteCount, isFavorite, toggleFavorite } = useFavorites();
   const { profile } = useUserProfile();
 
+  // Keep local search input synced when URL changes externally
+  useEffect(() => {
+    setSearchInput(search.q);
+  }, [search.q]);
+
+  // Debounce product search URL updates to avoid re-rendering full tree on every keystroke
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (searchInput !== search.q) {
+        navigate({
+          search: (prev) => ({ ...prev, q: searchInput, page: 1 }),
+          replace: true,
+        });
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchInput, search.q, navigate]);
+
+  // Debounce "My Orders" DB search queries
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedMyOrdersSearch(myOrdersSearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [myOrdersSearch]);
+
+  const handleToggleFavorite = useCallback(
+    (productId: string) => {
+      toggleFavorite(productId);
+    },
+    [toggleFavorite],
+  );
+
   // Queries
   const { data: products = [], isLoading: loadingProducts, refetch } = useQuery({
     queryKey: productsQueryKey,
-    queryFn: async () => {
-      const [prodRes, varRes, catRes] = await Promise.all([
-        (supabase as any).from("products").select("*").order("created_at", { ascending: false }),
-        (supabase as any).from("product_variants").select("*"),
-        (supabase as any).from("categories").select("*"),
-      ]);
-
-      if (prodRes.error) {
-        return fetchProducts();
-      }
-
-      const rawProducts = (prodRes.data ?? []) as any[];
-      const allVariants = (varRes.data ?? []) as any[];
-      const allCategories = (catRes.data ?? []) as any[];
-
-      const variantsByProduct = new Map<string, any[]>();
-      for (const v of allVariants) {
-        const list = variantsByProduct.get(v.product_id) ?? [];
-        list.push(v);
-        variantsByProduct.set(v.product_id, list);
-      }
-
-      const categoriesById = new Map<string, any>();
-      for (const c of allCategories) {
-        categoriesById.set(c.id, c);
-      }
-
-      const enriched = rawProducts.map((p) => ({
-        ...p,
-        variants: variantsByProduct.get(p.id) ?? [],
-        category: p.category_id ? (categoriesById.get(p.category_id) ?? null) : null,
-      }));
-
-      return resolveProductImages(enriched);
-    },
+    queryFn: fetchProductsWithDetails,
   });
 
   const { data: categories = [] } = useQuery({
@@ -170,12 +172,12 @@ export function BrahmaputraHome() {
   });
 
   const { data: myOrdersResult, isLoading: loadingMyOrders } = useQuery({
-    queryKey: [...ordersQueryKey, "my-orders", session?.employeeDbId, myOrdersPage, myOrdersSearch.trim()],
+    queryKey: [...ordersQueryKey, "my-orders", session?.employeeDbId, myOrdersPage, debouncedMyOrdersSearch],
     enabled: activeTab === "my-orders" && Boolean(session?.employeeDbId || isAdmin),
     queryFn: async () => {
       const from = (myOrdersPage - 1) * MY_ORDERS_PAGE_SIZE;
       const to = from + MY_ORDERS_PAGE_SIZE - 1;
-      const qText = myOrdersSearch.trim();
+      const qText = debouncedMyOrdersSearch;
 
       let q = (supabase as any)
         .from("orders")
@@ -284,6 +286,10 @@ export function BrahmaputraHome() {
     setSelectedVariant("all");
   }, [selectedCat]);
 
+  useEffect(() => {
+    setVisibleProductsCount(PRODUCT_GRID_BATCH);
+  }, [query, selectedCat, selectedVariant, favoritesOnly]);
+
   const filteredProducts = useMemo(() => {
     return products.filter((p: any) => {
       if (favoritesOnly && !favoriteIds.includes(p.id)) return false;
@@ -322,6 +328,11 @@ export function BrahmaputraHome() {
       variantsOf(p).some((v) => (v.label || "স্ট্যান্ডার্ড").trim() === selectedVariant),
     );
   }, [filteredProducts, selectedVariant]);
+
+  const visibleProducts = useMemo(
+    () => displayedProducts.slice(0, visibleProductsCount),
+    [displayedProducts, visibleProductsCount],
+  );
 
   const openProductsTab = () => {
     setActiveTab("products");
@@ -637,7 +648,7 @@ export function BrahmaputraHome() {
             </div>
           </section>
 
-          {/* Promotional Hero Banner matching mockup ("আরও সুন্দর আপনার ঘর" + "Brahmaputra Express") */}
+          {/* Promotional Hero Banner matching mockup ("আরও সুন্দর আপনার ঘর" + "Brahmaputra Lifestyle") */}
           <section
             onClick={openProductsTab}
             className="relative h-36 cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-r from-[#173E2B] via-[#0B462B] to-[#1D6342] text-white shadow-md border border-[#0B462B]/20"
@@ -645,7 +656,7 @@ export function BrahmaputraHome() {
             {heroImageSrc && (
               <img
                 src={heroImageSrc}
-                alt="ব্রহ্মপুত্র Express কালেকশন"
+                alt="Brahmaputra Lifestyle কালেকশন"
                 className="absolute inset-y-0 left-0 h-full w-3/5 object-cover opacity-85"
               />
             )}
@@ -657,7 +668,7 @@ export function BrahmaputraHome() {
                 আপনার ঘর
               </h3>
               <span className="mt-2 inline-flex items-center rounded-full bg-[#C69749] px-3 py-1 text-[11px] font-bold text-[#1B1914] shadow">
-                Brahmaputra Express
+                Brahmaputra Lifestyle
               </span>
             </div>
           </section>
@@ -716,7 +727,7 @@ export function BrahmaputraHome() {
                     key={p.id}
                     product={p}
                     liked={isFavorite(p.id)}
-                    onToggleFavorite={() => toggleFavorite(p.id)}
+                    onToggleFavorite={handleToggleFavorite}
                   />
                 ))}
               </div>
@@ -730,13 +741,8 @@ export function BrahmaputraHome() {
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <Input
-              value={search.q}
-              onChange={(e) =>
-                navigate({
-                  search: (prev) => ({ ...prev, q: e.target.value, page: 1 }),
-                  replace: true,
-                })
-              }
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               placeholder="পণ্য খুঁজুন..."
               className="h-11 rounded-xl bg-white pl-10 pr-4 text-sm border-[#E5E1D5] shadow-2xs focus-visible:ring-[#0B462B]"
             />
@@ -842,15 +848,27 @@ export function BrahmaputraHome() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
-              {displayedProducts.map((p: any) => (
-                <ProductGridCard
-                  key={p.id}
-                  product={p}
-                  liked={isFavorite(p.id)}
-                  onToggleFavorite={() => toggleFavorite(p.id)}
-                />
-              ))}
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                {visibleProducts.map((p: any) => (
+                  <ProductGridCard
+                    key={p.id}
+                    product={p}
+                    liked={isFavorite(p.id)}
+                    onToggleFavorite={handleToggleFavorite}
+                  />
+                ))}
+              </div>
+              {displayedProducts.length > visibleProductsCount && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setVisibleProductsCount((c) => c + PRODUCT_GRID_BATCH)}
+                  className="w-full h-10 rounded-xl border-[#E5E1D5] bg-white text-xs font-bold text-[#0B462B] hover:bg-emerald-50"
+                >
+                  আরও পণ্য দেখুন ({formatNumber(displayedProducts.length - visibleProductsCount)}টি বাকি)
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -1312,14 +1330,14 @@ export function BrahmaputraHome() {
   );
 }
 
-function ProductGridCard({
+const ProductGridCard = memo(function ProductGridCard({
   product: p,
   liked,
   onToggleFavorite,
 }: {
   product: any;
   liked?: boolean;
-  onToggleFavorite?: () => void;
+  onToggleFavorite?: (productId: string) => void;
 }) {
   const variants = variantsOf(p);
   const imgSrc = p.thumbSrc ?? p.imageSrc;
@@ -1350,7 +1368,7 @@ function ProductGridCard({
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onToggleFavorite();
+              onToggleFavorite(p.id);
             }}
             aria-label={liked ? "প্রিয় থেকে সরান" : "প্রিয় তালিকায় রাখুন"}
             className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-full bg-white/90 shadow-sm hover:scale-110 transition"
@@ -1402,6 +1420,6 @@ function ProductGridCard({
       </div>
     </Link>
   );
-}
+});
 
 export default BrahmaputraHome;

@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "ব্রহ্মপুত্র Express — পণ্য ও স্টক",
-  "short_name": "ব্রহ্মপুত্র Express",
-  "description": "ব্রহ্মপুত্র Express — ইনভেন্টরি ম্যানেজমেন্ট",
+  "name": "Brahmaputra Lifestyle — পণ্য ও স্টক",
+  "short_name": "Brahmaputra Lifestyle",
+  "description": "Brahmaputra Lifestyle — ইনভেন্টরি ম্যানেজমেন্ট",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F7F5EE",
-  "theme_color": "#0B462B",
+  "background_color": "#022a1e",
+  "theme_color": "#022a1e",
   "orientation": "portrait-primary",
   "lang": "bn",
   "icons": [

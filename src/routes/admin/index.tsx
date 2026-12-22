@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { BusinessOverviewCard } from "@/components/BusinessOverviewCard";
 import { supabase } from "@/integrations/supabase/client";
-import { productsQueryKey, fetchProducts, formatNumber, formatTaka } from "@/lib/products";
+import { productsQueryKey, fetchProductsWithDetails, formatNumber, formatTaka } from "@/lib/products";
 import { totalStock, needsRestock } from "@/lib/catalog";
 import { ordersQueryKey, employeesQueryKey } from "@/lib/types";
 
@@ -29,7 +29,7 @@ function AdminDashboard() {
   const qc = useQueryClient();
   const { data: products = [], isLoading: loadingProducts } = useQuery({
     queryKey: productsQueryKey,
-    queryFn: fetchProducts,
+    queryFn: fetchProductsWithDetails,
   });
 
   const { data: orders = [], isLoading: loadingOrders } = useQuery({
@@ -80,7 +80,7 @@ function AdminDashboard() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold">ড্যাশবোর্ড</h1>
-          <p className="text-sm text-muted-foreground">ব্রহ্মপুত্র Express — সার্বিক তথ্য</p>
+          <p className="text-sm text-muted-foreground">Brahmaputra Lifestyle — সার্বিক তথ্য</p>
         </div>
         <div className="flex gap-2">
           <Button asChild size="sm">

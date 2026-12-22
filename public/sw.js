@@ -1,5 +1,5 @@
-// ব্রহ্মপুত্র Express PWA Service Worker
-const CACHE_NAME = "brahmaputra-express-v5";
+// Brahmaputra Lifestyle PWA Service Worker
+const CACHE_NAME = "brahmaputra-lifestyle-v1";
 
 // Static assets to cache on install
 const PRECACHE_ASSETS = [

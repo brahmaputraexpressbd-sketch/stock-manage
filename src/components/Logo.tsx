@@ -8,7 +8,7 @@ export type LogoProps = {
 };
 
 /**
- * Reusable brand logo for ব্রহ্মপুত্র Express.
+ * Reusable brand logo for Brahmaputra Lifestyle.
  */
 export function Logo({ width = 40, height, className = "", style }: LogoProps) {
   const size = height ?? width;
@@ -31,7 +31,7 @@ export function Logo({ width = 40, height, className = "", style }: LogoProps) {
     >
       <img
         src="/main_logo.png"
-        alt="ব্রহ্মপুত্র Express"
+        alt="Brahmaputra Lifestyle"
         width={width}
         height={size}
         style={{

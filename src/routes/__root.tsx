@@ -95,16 +95,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "ব্রহ্মপুত্র Express" },
+      { title: "Brahmaputra Lifestyle" },
       {
         name: "description",
-        content: "ব্রহ্মপুত্র Express — Style for Life, Comfort for Home.",
+        content: "Brahmaputra Lifestyle — Style for Life, Comfort for Home.",
       },
       { name: "theme-color", content: "#022a1e" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: "ব্রহ্মপুত্র Express" },
+      { name: "apple-mobile-web-app-title", content: "Brahmaputra Lifestyle" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -154,7 +154,7 @@ function RootComponent() {
         <div className="flex min-h-screen flex-col items-center justify-center bg-[#022a1e] px-4 text-white">
           <Logo width={160} height={160} />
           <p className="mt-4 font-display text-xl font-bold tracking-tight text-white">
-            ব্রহ্মপুত্র <span className="font-sans text-sm font-semibold text-[#FDE047]">- Express</span>
+            Brahmaputra <span className="font-sans text-sm font-semibold text-[#FDE047]">Lifestyle</span>
           </p>
           <div className="mt-5 h-1 w-28 overflow-hidden rounded-full bg-white/20">
             <div className="h-full w-1/2 animate-pulse rounded-full bg-[#D9A74A]" />

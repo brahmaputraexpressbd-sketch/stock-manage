@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { fetchProducts, productsQueryKey } from "@/lib/products";
+import { fetchAllBatched, fetchProductsWithDetails, productsQueryKey } from "@/lib/products";
 import { variantsOf } from "@/lib/catalog";
 import { logout } from "@/lib/auth-session";
 import { useAppSettings, DEFAULT_SETTINGS } from "@/lib/settings";
@@ -64,7 +64,7 @@ function AdminSettingsPage() {
 
   const { data: products = [] } = useQuery({
     queryKey: productsQueryKey,
-    queryFn: fetchProducts,
+    queryFn: fetchProductsWithDetails,
   });
 
   const handleSave = (e: React.FormEvent) => {
@@ -115,12 +115,14 @@ function AdminSettingsPage() {
   const handleExportOrders = async () => {
     setExportingOrders(true);
     try {
-      const { data, error } = await (supabase as any)
-        .from("orders")
-        .select("*, employees:employee_id(name)")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      const list = data ?? [];
+      const list = await fetchAllBatched<any>((from, to) =>
+        (supabase as any)
+          .from("orders")
+          .select("*, employees:employee_id(name)")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to),
+      );
       if (list.length === 0) {
         toast.error("এক্সপোর্ট করার মতো কোনো অর্ডার নেই");
         return;
@@ -200,7 +202,7 @@ function AdminSettingsPage() {
                 id="store-name"
                 value={storeName}
                 onChange={(e) => setStoreName(e.target.value)}
-                placeholder="ব্রহ্মপুত্র Express"
+                placeholder="Brahmaputra Lifestyle"
               />
             </div>
 

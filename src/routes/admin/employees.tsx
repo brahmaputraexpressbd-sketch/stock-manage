@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserCheck, UserX, Clock, Plus, Loader2 } from "lucide-react";
+import { UserCheck, UserX, Clock, Plus, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -24,12 +24,16 @@ export const Route = createFileRoute("/admin/employees")({
   component: EmployeesPage,
 });
 
+const PAGE_SIZE = 20;
+
 function EmployeesPage() {
   const qc = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [empId, setEmpId] = useState("");
   const [empName, setEmpName] = useState("");
   const [empPhone, setEmpPhone] = useState("");
+  const [activeTab, setActiveTab] = useState("approved");
+  const [page, setPage] = useState(1);
 
   const { data: employees = [], isLoading } = useQuery({
     queryKey: employeesQueryKey,
@@ -132,6 +136,54 @@ function EmployeesPage() {
     </Card>
   );
 
+  const renderPaginatedList = (list: Employee[], emptyText: string) => {
+    if (list.length === 0) {
+      return <p className="text-center text-sm text-muted-foreground py-8">{emptyText}</p>;
+    }
+    const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    const safePage = Math.min(page, totalPages);
+    const items = list.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+    return (
+      <div className="space-y-3">
+        <div className="space-y-2">{items.map(renderEmployee)}</div>
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={safePage <= 1}
+              onClick={() => {
+                setPage((p) => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              <ChevronLeft className="size-4 mr-1" />
+              আগের পাতা
+            </Button>
+            <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+              পৃষ্ঠা {formatNumber(safePage)} / {formatNumber(totalPages)}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={safePage >= totalPages}
+              onClick={() => {
+                setPage((p) => Math.min(totalPages, p + 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              পরের পাতা
+              <ChevronRight className="size-4 ml-1" />
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4 p-4 md:p-6">
       <div className="flex items-center justify-between">
@@ -161,7 +213,13 @@ function EmployeesPage() {
         </Card>
       )}
 
-      <Tabs defaultValue="approved">
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => {
+          setActiveTab(val);
+          setPage(1);
+        }}
+      >
         <TabsList>
           <TabsTrigger value="approved">অ্যাপ্রুভড ({approved.length})</TabsTrigger>
           <TabsTrigger value="rejected">রিজেক্টেড ({rejected.length})</TabsTrigger>
@@ -171,23 +229,17 @@ function EmployeesPage() {
         <TabsContent value="approved" className="space-y-2 mt-3">
           {isLoading ? (
             [1, 2, 3].map((i) => <Skeleton key={i} className="h-16 w-full rounded-xl" />)
-          ) : approved.length === 0 ? (
-            <p className="text-center text-sm text-muted-foreground py-8">কোনো অ্যাপ্রুভড এমপ্লয়ী নেই</p>
           ) : (
-            approved.map(renderEmployee)
+            renderPaginatedList(approved, "কোনো অ্যাপ্রুভড এমপ্লয়ী নেই")
           )}
         </TabsContent>
 
         <TabsContent value="rejected" className="space-y-2 mt-3">
-          {rejected.length === 0 ? (
-            <p className="text-center text-sm text-muted-foreground py-8">কোনো রিজেক্টেড এমপ্লয়ী নেই</p>
-          ) : (
-            rejected.map(renderEmployee)
-          )}
+          {renderPaginatedList(rejected, "কোনো রিজেক্টেড এমপ্লয়ী নেই")}
         </TabsContent>
 
         <TabsContent value="all" className="space-y-2 mt-3">
-          {employees.map(renderEmployee)}
+          {renderPaginatedList(employees, "কোনো এমপ্লয়ী নেই")}
         </TabsContent>
       </Tabs>
 

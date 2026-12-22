@@ -14,14 +14,14 @@ export function PwaInstallBanner() {
       <div className="flex items-center gap-2.5 rounded-xl border border-[#E7E3D8] bg-white px-2.5 py-1.5 shadow-xs">
         <img
           src="/main_logo.png"
-          alt="ব্রহ্মপুত্র Express"
+          alt="Brahmaputra Lifestyle"
           width={32}
           height={32}
           className="size-8 shrink-0 rounded-lg object-contain"
         />
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-bold text-slate-800">
-            ব্রহ্মপুত্র Express অ্যাপ
+            Brahmaputra Lifestyle অ্যাপ
           </p>
           {!hasNativePrompt && (
             <p className="flex items-center gap-1 text-[10px] text-slate-500 truncate">

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Pencil, Trash2, Loader2, FolderTree, AlertTriangle } from "lucide-react";
@@ -53,40 +53,36 @@ function CategoriesPage() {
   const [name, setName] = useState("");
 
   const { data: products = [] } = useQuery({
-    queryKey: productsQueryKey,
+    queryKey: [...productsQueryKey, "category-counts"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("products")
         .select("id, category_id, image_url");
-      if (error) return [];
+      if (error) throw error;
       return (data ?? []) as { id: string; category_id: string | null; image_url: string | null }[];
     },
   });
 
+  const productsByCategory = useMemo(() => {
+    const map = new Map<string, { id: string; category_id: string | null; image_url: string | null }[]>();
+    for (const p of products) {
+      if (!p.category_id) continue;
+      const list = map.get(p.category_id) ?? [];
+      list.push(p);
+      map.set(p.category_id, list);
+    }
+    return map;
+  }, [products]);
+
   const { data: categories = [], isLoading } = useQuery({
     queryKey: categoriesQueryKey,
     queryFn: async () => {
-      try {
-        const { data, error } = await (supabase as any)
-          .from("categories")
-          .select("*")
-          .order("sort_order", { ascending: true });
-        if (error) throw error;
-        if (data && data.length > 0) return data as Category[];
-      } catch (err) {
-        console.warn("Using local categories fallback:", err);
-      }
-      // Local storage fallback for seamless testing
-      const local = localStorage.getItem("local_categories");
-      if (local) {
-        try { return JSON.parse(local); } catch {}
-      }
-      return [
-        { id: "1", name: "বেডশিট", slug: "bedsheet", sort_order: 1, created_at: new Date().toISOString(), icon: null },
-        { id: "2", name: "শাড়ি", slug: "saree", sort_order: 2, created_at: new Date().toISOString(), icon: null },
-        { id: "3", name: "থ্রি-পিস", slug: "three-piece", sort_order: 3, created_at: new Date().toISOString(), icon: null },
-        { id: "4", name: "কুইল্ট", slug: "quilt", sort_order: 4, created_at: new Date().toISOString(), icon: null },
-      ] as Category[];
+      const { data, error } = await (supabase as any)
+        .from("categories")
+        .select("*")
+        .order("sort_order", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as Category[];
     },
   });
 
@@ -94,49 +90,29 @@ function CategoriesPage() {
     mutationFn: async () => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error("ক্যাটাগরির নাম দিন");
-      const newCat: Category = {
-        id: editing ? editing.id : `cat-${Date.now()}`,
+      const payload = {
         name: trimmed,
         slug: editing ? editing.slug : slugify(trimmed),
         icon: null,
         sort_order: editing ? editing.sort_order : categories.length + 1,
-        created_at: new Date().toISOString(),
       };
-
-      // Try supabase first
-      let supabaseSuccess = false;
-      try {
-        const payload = {
-          name: newCat.name,
-          slug: newCat.slug,
-          icon: null,
-          sort_order: newCat.sort_order,
-        };
-        const { error } = editing
-          ? await (supabase as any).from("categories").update(payload).eq("id", editing.id)
-          : await (supabase as any).from("categories").insert(payload);
-        if (!error) supabaseSuccess = true;
-      } catch (e) {
-        console.warn("Supabase category save error:", e);
-      }
-
-      // Always save to local backup so user is NEVER blocked
-      const existingLocal: Category[] = categories.filter((c) => c.id !== newCat.id);
-      const updatedLocal = [...existingLocal, newCat];
-      localStorage.setItem("local_categories", JSON.stringify(updatedLocal));
-      
-      return newCat;
+      const { data, error } = editing
+        ? await (supabase as any).from("categories").update(payload).eq("id", editing.id).select().single()
+        : await (supabase as any).from("categories").insert(payload).select().single();
+      if (error) throw error;
+      return data as Category;
     },
     onSuccess: () => {
       toast.success(editing ? "আপডেট হয়েছে" : "ক্যাটাগরি যোগ হয়েছে");
       qc.invalidateQueries({ queryKey: categoriesQueryKey });
+      qc.invalidateQueries({ queryKey: productsQueryKey });
       closeDialog();
     },
     onError: (e: any) => toast.error(e.message || "সেভ হয়নি"),
   });
 
   const getProductsInCategory = (categoryId: string) =>
-    products.filter((p) => p.category_id === categoryId);
+    productsByCategory.get(categoryId) ?? [];
 
   const deleteMutation = useMutation({
     mutationFn: async ({ id, forceWithProducts }: { id: string; forceWithProducts: boolean }) => {
@@ -156,9 +132,6 @@ function CategoriesPage() {
 
       const { error: catErr } = await (supabase as any).from("categories").delete().eq("id", id);
       if (catErr) throw catErr;
-
-      const updatedLocal = categories.filter((c) => c.id !== id);
-      localStorage.setItem("local_categories", JSON.stringify(updatedLocal));
     },
     onSuccess: () => {
       toast.success("সফলভাবে মুছে ফেলা হয়েছে");

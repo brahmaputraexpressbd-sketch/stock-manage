@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, User, MapPin, Calendar, RotateCcw, Trash2, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
@@ -31,16 +31,24 @@ const PAGE_SIZE = 15;
 function AdminOrdersPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
   const [returningOrder, setReturningOrder] = useState<any | null>(null);
   const [deletingOrder, setDeletingOrder] = useState<any | null>(null);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const { data: orderResult, isLoading } = useQuery({
-    queryKey: [...ordersQueryKey, "admin-paginated", page, search.trim()],
+    queryKey: [...ordersQueryKey, "admin-paginated", page, debouncedSearch],
     queryFn: async () => {
       const from = (page - 1) * PAGE_SIZE;
       const to = from + PAGE_SIZE - 1;
-      const q = search.trim();
+      const q = debouncedSearch;
 
       let query = (supabase as any)
         .from("orders")
@@ -86,11 +94,18 @@ function AdminOrdersPage() {
           : "[RETURNED]"
       : order.notes;
 
-    const { error: orderErr } = await (supabase as any)
+    // Atomically transition only if order is still "completed" so stock cannot be double-restored
+    const { data: updatedOrder, error: orderErr } = await (supabase as any)
       .from("orders")
       .update({ status: "cancelled", notes: nextNotes })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .eq("status", "completed")
+      .select("id")
+      .maybeSingle();
     if (orderErr) throw orderErr;
+    if (!updatedOrder) {
+      throw new Error("এই অর্ডারটি ইতিমধ্যেই বাতিল বা রিটার্ন করা হয়েছে");
+    }
 
     // 2. Restore stock back to product_variants or products, and keep products.stock synced
     if (order.items && order.items.length > 0) {
@@ -150,7 +165,7 @@ function AdminOrdersPage() {
       qc.invalidateQueries({ queryKey: productsQueryKey });
       setReturningOrder(null);
     },
-    onError: () => toast.error("অর্ডার রিটার্ন করা যায়নি"),
+    onError: (err: any) => toast.error(err?.message || "অর্ডার রিটার্ন করা যায়নি"),
   });
 
   const deleteOrderMutation = useMutation({
@@ -185,7 +200,7 @@ function AdminOrdersPage() {
       qc.invalidateQueries({ queryKey: productsQueryKey });
       setDeletingOrder(null);
     },
-    onError: () => toast.error("অর্ডারটি মোছা যায়নি"),
+    onError: (err: any) => toast.error(err?.message || "অর্ডারটি মোছা যায়নি"),
   });
 
   return (

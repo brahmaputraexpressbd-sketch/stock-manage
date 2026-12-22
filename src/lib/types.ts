@@ -1,4 +1,4 @@
-// ব্রহ্মপুত্র এক্সপ্রেস — Application types for new tables
+// Brahmaputra Lifestyle — Application types for new tables
 
 // ── Categories ──────────────────────────────────────────────
 export type Category = {

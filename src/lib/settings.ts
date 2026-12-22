@@ -10,7 +10,7 @@ export type AppSettings = {
 const SETTINGS_KEY = "brahmaputra_app_settings";
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  storeName: "ব্রহ্মপুত্র Express",
+  storeName: "Brahmaputra Lifestyle",
   tagline: "Style for Life, Comfort for Home.",
   supportPhone: "",
   lowStockThreshold: 5,

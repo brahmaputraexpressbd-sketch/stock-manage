@@ -1,65 +1,83 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Pencil, Save, Search } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, Save, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
-import { productsQueryKey, formatNumber, formatTaka } from "@/lib/products";
+import {
+  productsQueryKey,
+  fetchProductsWithDetails,
+  syncProductTotalStock,
+  formatNumber,
+  formatTaka,
+} from "@/lib/products";
 
 export const Route = createFileRoute("/admin/inventory")({
   component: AdminInventoryPage,
 });
 
+const PAGE_SIZE = 30;
+
 function AdminInventoryPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [activeTab, setActiveTab] = useState<"all" | "low" | "out">("all");
+  const [page, setPage] = useState(1);
   const [editingStocks, setEditingStocks] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim().toLowerCase());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const { data: products = [], isLoading } = useQuery({
     queryKey: productsQueryKey,
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("products")
-        .select(
-          `
-          *,
-          category:category_id(name),
-          variants:product_variants(*)
-        `,
-        )
-        .order("name", { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as any[];
-    },
+    queryFn: fetchProductsWithDetails,
   });
 
   const updateStockMutation = useMutation({
     mutationFn: async ({
-      id,
+      rowId,
+      productId,
       stock,
       isVariant,
+      stockField,
     }: {
-      id: string;
+      rowId: string;
+      productId: string;
       stock: number;
       isVariant: boolean;
+      stockField: "stock" | "stock_no_kol";
     }) => {
-      const table = isVariant ? "product_variants" : "products";
-      const { error } = await (supabase as any)
-        .from(table)
-        .update({ stock: Math.max(0, stock) })
-        .eq("id", id);
-      if (error) throw error;
+      const safeStock = Math.max(0, stock);
+      if (isVariant) {
+        const { error } = await (supabase as any)
+          .from("product_variants")
+          .update({ stock: safeStock })
+          .eq("id", rowId);
+        if (error) throw error;
+        await syncProductTotalStock(productId);
+      } else {
+        const { error } = await (supabase as any)
+          .from("products")
+          .update({ [stockField]: safeStock })
+          .eq("id", productId);
+        if (error) throw error;
+      }
     },
     onSuccess: (_, variables) => {
       toast.success("স্টক সফলভাবে আপডেট হয়েছে");
       setEditingStocks((prev) => {
         const next = { ...prev };
-        delete next[variables.id];
+        delete next[variables.rowId];
         return next;
       });
       qc.invalidateQueries({ queryKey: productsQueryKey });
@@ -67,54 +85,77 @@ function AdminInventoryPage() {
     onError: () => toast.error("স্টক আপডেট করা সম্ভব হয়নি"),
   });
 
-  // Calculate items with variants flattened
-  const flattenedItems = products.flatMap((p: any) => {
-    if (p.variants && p.variants.length > 0) {
-      return p.variants.map((v: any) => ({
-        id: v.id,
-        productId: p.id,
-        name: `${p.name} (${v.size_label})`,
-        category: p.category?.name || "সাধারণ",
-        price: Number(v.price || 0),
-        stock: Number(v.stock || 0),
-        isVariant: true,
-      }));
-    }
-    const items = [
-      {
-        id: p.id,
-        productId: p.id,
-        name: p.name,
-        category: p.category?.name || "সাধারণ",
-        price: Number(p.price || 0),
-        stock: Number(p.stock || 0),
-        isVariant: false,
-      },
-    ];
-    if (p.price_no_kol != null) {
-      items.push({
-        id: `${p.id}_no_kol`,
-        productId: p.id,
-        name: `${p.name} (কোল ছাড়া)`,
-        category: p.category?.name || "সাধারণ",
-        price: Number(p.price_no_kol || 0),
-        stock: Number(p.stock_no_kol || 0),
-        isVariant: false,
-      });
-    }
-    return items;
-  });
+  const flattenedItems = useMemo(
+    () =>
+      [...products]
+        .sort((a: any, b: any) => String(a.name ?? "").localeCompare(String(b.name ?? "")))
+        .flatMap((p: any) => {
+          if (p.variants && p.variants.length > 0) {
+            return p.variants.map((v: any) => ({
+              id: v.id,
+              productId: p.id,
+              name: `${p.name} (${v.size_label})`,
+              category: p.category?.name || "সাধারণ",
+              price: Number(v.price || 0),
+              stock: Number(v.stock || 0),
+              isVariant: true,
+              stockField: "stock" as const,
+            }));
+          }
+          const items = [
+            {
+              id: p.id,
+              productId: p.id,
+              name: p.name,
+              category: p.category?.name || "সাধারণ",
+              price: Number(p.price || 0),
+              stock: Number(p.stock || 0),
+              isVariant: false,
+              stockField: "stock" as const,
+            },
+          ];
+          if (p.price_no_kol != null) {
+            items.push({
+              id: `${p.id}_no_kol`,
+              productId: p.id,
+              name: `${p.name} (কোল ছাড়া)`,
+              category: p.category?.name || "সাধারণ",
+              price: Number(p.price_no_kol || 0),
+              stock: Number(p.stock_no_kol || 0),
+              isVariant: false,
+              stockField: "stock_no_kol" as const,
+            });
+          }
+          return items;
+        }),
+    [products],
+  );
 
-  const filteredItems = flattenedItems.filter((item) => {
-    const matchesSearch = item.name.toLowerCase().includes(search.toLowerCase());
-    if (!matchesSearch) return false;
-    if (activeTab === "low") return item.stock > 0 && item.stock <= 5;
-    if (activeTab === "out") return item.stock <= 0;
-    return true;
-  });
+  const filteredItems = useMemo(() => {
+    return flattenedItems.filter((item) => {
+      const matchesSearch = !debouncedSearch || item.name.toLowerCase().includes(debouncedSearch);
+      if (!matchesSearch) return false;
+      if (activeTab === "low") return item.stock > 0 && item.stock <= 5;
+      if (activeTab === "out") return item.stock <= 0;
+      return true;
+    });
+  }, [flattenedItems, debouncedSearch, activeTab]);
 
-  const lowCount = flattenedItems.filter((i) => i.stock > 0 && i.stock <= 5).length;
-  const outCount = flattenedItems.filter((i) => i.stock <= 0).length;
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paginatedItems = useMemo(
+    () => filteredItems.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredItems, safePage],
+  );
+
+  const lowCount = useMemo(
+    () => flattenedItems.filter((i) => i.stock > 0 && i.stock <= 5).length,
+    [flattenedItems],
+  );
+  const outCount = useMemo(
+    () => flattenedItems.filter((i) => i.stock <= 0).length,
+    [flattenedItems],
+  );
 
   return (
     <div className="min-h-screen bg-[#F7F5EE] pb-10">
@@ -153,7 +194,10 @@ function AdminInventoryPage() {
             type="button"
             role="tab"
             aria-selected={activeTab === "all"}
-            onClick={() => setActiveTab("all")}
+            onClick={() => {
+              setActiveTab("all");
+              setPage(1);
+            }}
             className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
               activeTab === "all"
                 ? "bg-[#0B462B] text-white shadow-xs"
@@ -166,7 +210,10 @@ function AdminInventoryPage() {
             type="button"
             role="tab"
             aria-selected={activeTab === "low"}
-            onClick={() => setActiveTab("low")}
+            onClick={() => {
+              setActiveTab("low");
+              setPage(1);
+            }}
             className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
               activeTab === "low"
                 ? "bg-amber-600 text-white shadow-xs"
@@ -179,7 +226,10 @@ function AdminInventoryPage() {
             type="button"
             role="tab"
             aria-selected={activeTab === "out"}
-            onClick={() => setActiveTab("out")}
+            onClick={() => {
+              setActiveTab("out");
+              setPage(1);
+            }}
             className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
               activeTab === "out"
                 ? "bg-[#DC2626] text-white shadow-xs"
@@ -222,7 +272,7 @@ function AdminInventoryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E1D5]/70">
-                  {filteredItems.map((item) => {
+                  {paginatedItems.map((item) => {
                     const isEditing = editingStocks[item.id] !== undefined;
                     const currentVal = isEditing ? editingStocks[item.id] : item.stock;
                     const isLow = item.stock > 0 && item.stock <= 5;
@@ -276,9 +326,11 @@ function AdminInventoryPage() {
                                 disabled={updateStockMutation.isPending}
                                 onClick={() => {
                                   updateStockMutation.mutate({
-                                    id: item.id,
+                                    rowId: item.id,
+                                    productId: item.productId,
                                     stock: currentVal,
                                     isVariant: item.isVariant,
+                                    stockField: item.stockField,
                                   });
                                 }}
                               >
@@ -307,6 +359,42 @@ function AdminInventoryPage() {
               </table>
             </div>
           </Card>
+        )}
+
+        {!isLoading && totalPages > 1 && (
+          <div className="flex items-center justify-between pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="bg-white"
+              disabled={safePage <= 1}
+              onClick={() => {
+                setPage((p) => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              <ChevronLeft className="size-4 mr-1" />
+              আগের পাতা
+            </Button>
+            <span className="text-xs font-semibold text-slate-600 tabular-nums">
+              পৃষ্ঠা {formatNumber(safePage)} / {formatNumber(totalPages)}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="bg-white"
+              disabled={safePage >= totalPages}
+              onClick={() => {
+                setPage((p) => Math.min(totalPages, p + 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              পরের পাতা
+              <ChevronRight className="size-4 ml-1" />
+            </Button>
+          </div>
         )}
       </div>
     </div>

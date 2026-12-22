@@ -31,7 +31,7 @@ import { ordersQueryKey } from "@/lib/types";
 export const Route = createFileRoute("/profile")({
   head: () => ({
     meta: [
-      { title: "আমার প্রোফাইল — ব্রহ্মপুত্র Express" },
+      { title: "আমার প্রোফাইল — Brahmaputra Lifestyle" },
       { name: "description", content: "ব্যবহারকারীর প্রোফাইল, ছবি ও তথ্য আপডেট করুন।" },
     ],
   }),
@@ -87,25 +87,45 @@ function ProfilePage() {
     setAvatarDataUrl(profile.avatarDataUrl);
   }, [profile]);
 
-  const { data: orders = [] } = useQuery({
+  const { data: orderStats } = useQuery({
     queryKey: [...ordersQueryKey, "profile-stats", isAdmin ? "all" : session?.employeeDbId ?? "none"],
     queryFn: async () => {
-      if (!isAdmin && !session?.employeeDbId) return [];
-      let q = (supabase as any).from("orders").select("id, status, created_at");
-      if (!isAdmin && session?.employeeDbId) {
-        q = q.eq("employee_id", session.employeeDbId);
+      if (!isAdmin && !session?.employeeDbId) {
+        return { totalCount: 0, todayCount: 0 };
       }
-      const { data, error } = await q;
-      if (error) return [];
-      return data ?? [];
+
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const endOfToday = new Date(startOfToday);
+      endOfToday.setDate(endOfToday.getDate() + 1);
+
+      let totalQuery = (supabase as any)
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .neq("status", "cancelled");
+
+      let todayQuery = (supabase as any)
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .neq("status", "cancelled")
+        .gte("created_at", startOfToday.toISOString())
+        .lt("created_at", endOfToday.toISOString());
+
+      if (!isAdmin && session?.employeeDbId) {
+        totalQuery = totalQuery.eq("employee_id", session.employeeDbId);
+        todayQuery = todayQuery.eq("employee_id", session.employeeDbId);
+      }
+
+      const [totalRes, todayRes] = await Promise.all([totalQuery, todayQuery]);
+      return {
+        totalCount: totalRes.error ? 0 : (totalRes.count ?? 0),
+        todayCount: todayRes.error ? 0 : (todayRes.count ?? 0),
+      };
     },
   });
 
-  const activeOrders = orders.filter((o: any) => o.status !== "cancelled");
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayOrdersCount = activeOrders.filter(
-    (o: any) => o.created_at?.slice(0, 10) === todayStr,
-  ).length;
+  const totalOrdersCount = orderStats?.totalCount ?? 0;
+  const todayOrdersCount = orderStats?.todayCount ?? 0;
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -276,7 +296,7 @@ function ProfilePage() {
           <div className="rounded-2xl border border-[#EAE6DA] bg-white p-3 shadow-card">
             <p className="text-[11px] font-medium text-slate-500">মোট অর্ডার</p>
             <p className="mt-0.5 text-lg font-bold text-slate-900 tabular-nums">
-              {formatNumber(activeOrders.length)}টি
+              {formatNumber(totalOrdersCount)}টি
             </p>
           </div>
           <Link
